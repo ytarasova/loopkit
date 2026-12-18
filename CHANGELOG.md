@@ -2,6 +2,34 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.82
+
+Repos can configure `"subagents"` (`"claude"` or `"agy"`) and `"subagent_models"` (`build` as a single model id or per-risk `R0`/`R1`/`R2` table) in `.claude/loopkit.json`, `agy-run --risk R0|R1|R2` selects the build model from that setting, and `code_edit_guard.py` names the agy route when `"subagents": "agy"`.
+
+| Change | Where |
+| --- | --- |
+| Add `"subagents"` (`"claude"` default or `"agy"`) and `"subagent_models"` (`{}` default; only key `"build"`, a model id matching `[A-Za-z0-9][A-Za-z0-9._:@/-]*` or `{"R0": ..., "R1": ..., "R2": ...}`) to `config.load()`, accept an optional repo top path, catch `TypeError` on non-string `rollback_pattern`, and add `config.load_subagent_models()` for scoped `subagent_models` validation. | `skills/write-goal/scripts/config.py`, `skills/write-goal/scripts/test_goal_kit.py` |
+| Add `--risk R0\|R1\|R2` to `agy-run` to resolve `--level build` models from `subagent_models.build` by loading `config.py` by file path and calling `load_subagent_models()`, keeping defaults when unset or on unrelated bad keys, leaving `review`/`probe` unchanged, and exiting 2 with one line on a missing loader, broken file, or invalid `subagent_models`. | `skills/agy/scripts/agy-run`, `tests/test_agy_run.py` |
+| Update `hooks/code_edit_guard.py` so `"subagents": "agy"` names `/loopkit:agy` and `agy-run --level build` in its refusal without leaking settings, document both settings and `--risk`, and note that malformed settings where `main` failed open (such as `{"plans_dir": null}` or a non-object `.claude/loopkit.json`) now fall back to `docs/plans` and refuse code edits. | `hooks/code_edit_guard.py`, `tests/test_code_edit_guard.py`, `skills/agy/SKILL.md`, `README.md` |
+
+## 0.14.81
+
+New `token-spend.py` reports Claude token spend per task class (human, wake, notification, other, subagent) and per merged PR from Claude Code session transcripts.
+
+| Change | Where |
+| --- | --- |
+| `token-spend.py` reads the current repo's transcripts (or `--match`) of the last `--days` days, counts each API response once, groups assistant rows into tasks, prices them at list price (cache read 2.5% to 10% of input by model, cache write 1.25x or 2x) and prints tokens, dollars, median and p90 per task for each class, the `agy` calls, and `Claude $ per merged PR` (`--merged N`, else `gh pr list`). `--json` prints the same numbers for a page. | `skills/write-goal/scripts/token-spend.py` |
+
+Upgrading: nothing to change.
+
+## 0.14.80
+
+`progress.py` records each step's runner and model on its dispatch and finish lines.
+
+| Change | Where |
+| --- | --- |
+| `dispatch <plan>.<step>` accepts optional `--runner <name>` and `--model <id>` flags (each one token of letters, digits, `.`, `_` and `-`, may not start with `-`, refused otherwise) and appends `; runner <name>, model <id>` to the Log stamp; without flags the line is unchanged. `report finish <n> --step <plan>.<step>` reads runner and model from the step's latest dispatch stamp and appends them at the end of the finish line. | `skills/write-goal/scripts/progress.py`, `skills/write-goal/templates/progress.md`, `skills/write-goal/scripts/test_goal_kit.py` |
+
 ## 0.14.79
 
 Claude Code sessions can dispatch subagent work to the `agy` CLI (`gemini-pro-orchestrator-neon`, `gemini-4-neon-xhigh`, and `gemini-4-hydrogen-low`; no others) through `/loopkit:agy` while keeping orchestrators and L3 threads in Claude. `agy` is now the standard route for subagents, with permissions skipped (`--dangerously-skip-permissions`) and `--model` passed on every call (never `agy`'s default model).

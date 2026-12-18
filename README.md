@@ -423,7 +423,7 @@ sessions with no level are untouched. Tests: `python3 -m unittest tests/test_pag
 `hooks/code_edit_guard.py`, with `hooks/level.py`. Before every Edit, Write, MultiEdit and NotebookEdit it refuses a write
 to a file in a git working tree when the session is L2 or L3 and the call is the main thread's: a subagent's input carries
 `agent_id` and edits freely, as do L0, L1 and a session with no level. The reason says to dispatch a sonnet subagent (haiku
-when mechanical). Allowed in the main thread, by the path relative to the repo top: `<plans_dir>/` (`.claude/loopkit.json`,
+when mechanical), or `/loopkit:agy` (`agy-run --level build`) when `.claude/loopkit.json` sets `"subagents": "agy"`. Allowed in the main thread, by the path relative to the repo top: `<plans_dir>/` (`.claude/loopkit.json`,
 default `docs/plans`), `docs/superpowers/plans/` and `.claude/loopkit/` (`src/plans/x.py` is code); the pages folder
 (`LOOPKIT_PAGES`, else `<git-common-dir>/loopkit/pages`, which is inside `.git/`: the rest of `.git/`, hooks and config
 included, is refused); and any path in no git tree (scratch, memory, `~/.claude/loopkit/`). The file is `file_path` or
@@ -558,6 +558,7 @@ Install nothing extra: update the plugin and reload. Tests: `claude plugin test 
 
 - Per repo: edit `.claude/loopkit.json` (models, reviewer, subagent count, runner,
   rules the checker must see in every goal) or `.claude/loopkit/goal.md`.
+- Subagents and build models in `.claude/loopkit.json`: `"subagents"` (`"claude"` default, or `"agy"` for the code-edit guard's agy wording) and `"subagent_models"` (default `{}`, only key `"build"`: `"model-fast"` or `{"R0": "model-fast", "R1": "model-fast", "R2": "model-strong"}`, selected by `agy-run --risk R0|R1|R2`).
 - `check-pr.py` always grades a change to `.claude/loopkit.json` R2, whatever `risk_r2` says. Its CI job must check out
   the PR's BASE (as this kit's own `check-pr.yml` does), so the config and the checker come from the base, not the PR.
 - `.claude/loopkit/master.md` or `progress.md` in a repo replace this kit's

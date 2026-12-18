@@ -25,9 +25,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from level import GIT_SECONDS, level  # noqa: E402
 
 TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+ROUTE_CLAUDE = "Dispatch a sonnet subagent (haiku when mechanical)"
+ROUTE_AGY = "Dispatch an agy subagent (/loopkit:agy, agy-run --level build)"
 REASON = ("loopkit: this {} session's main thread writes no code. The owner: \"can we make sure we don't use opus models "
-          "for actual buildin\" and \"that should be part of loopkit\". Dispatch a sonnet subagent (haiku when "
-          "mechanical) for this edit; plans, progress, evidence and page files are yours.")
+          "for actual buildin\" and \"that should be part of loopkit\". {} for this edit; plans, progress, evidence and "
+          "page files are yours.")
 
 
 def git(d, *args):
@@ -35,19 +37,26 @@ def git(d, *args):
                           timeout=GIT_SECONDS)
 
 
-def plans_dir(top):
+def repo_config(top):
+    """The repo's validated loopkit settings, or {} on any error."""
+    try:
+        import config  # the kit's own loader, as level.py reaches it
+        return config.load(top)
+    except (SystemExit, OSError, ValueError, KeyError, AttributeError):  # a bad config: defaults
+        return {}
+
+
+def plans_dir(cfg):
     """The repo's configured plans folder (config.py's plans_dir, default docs/plans), relative to its top."""
     try:
-        os.chdir(top)
-        import config  # the kit's own loader, as level.py reaches it
-        plans = os.path.normpath(config.load()["plans_dir"]).strip("/")  # "./notes/plans/" is notes/plans
+        plans = os.path.normpath(cfg["plans_dir"]).strip("/")  # "./notes/plans/" is notes/plans
         return plans if plans not in ("", ".") else "docs/plans"
-    except (SystemExit, OSError, ValueError, KeyError, AttributeError):  # a bad config: the default
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
         return "docs/plans"
 
 
-def may_write(path):
-    """Whether a main-thread write to the absolute path is the session's own, or in no git working tree."""
+def check_write(path):
+    """Return (allowed, repo_cfg) for the absolute path."""
     d = os.path.dirname(path)
     while not os.path.isdir(d) and d != "/":
         d = os.path.dirname(d)
@@ -58,15 +67,17 @@ def may_write(path):
         g = git(d, "--is-inside-git-dir", "--git-common-dir")  # inside .git/ there is no work tree: not "outside git"
         inside, _, common = g.stdout.partition("\n")
         if g.returncode != 0 or inside.strip() != "true":
-            return True  # not in a git working tree
+            return True, {}  # not in a git working tree
         top = None
     pages = os.path.realpath(os.environ.get("LOOPKIT_PAGES") or os.path.join(common.strip(), "loopkit", "pages"))
     if path.startswith(pages + "/"):
-        return True
+        return True, {}
     if top is None:
-        return False
+        return False, {}
+    cfg = repo_config(top)
     rel = os.path.relpath(path, top)
-    return any(rel.startswith(p + "/") for p in (plans_dir(top), "docs/superpowers/plans", ".claude/loopkit"))
+    allowed = any(rel.startswith(p + "/") for p in (plans_dir(cfg), "docs/superpowers/plans", ".claude/loopkit"))
+    return allowed, cfg
 
 
 def judge(data):
@@ -80,7 +91,11 @@ def judge(data):
     if not lv or lv["level"] not in ("L2", "L3"):
         return None
     path = os.path.realpath(os.path.join(cwd, file))
-    return None if may_write(path) else REASON.format(lv["level"])
+    allowed, cfg = check_write(path)
+    if allowed:
+        return None
+    route = ROUTE_AGY if cfg.get("subagents") == "agy" else ROUTE_CLAUDE
+    return REASON.format(lv["level"], route)
 
 
 def main():

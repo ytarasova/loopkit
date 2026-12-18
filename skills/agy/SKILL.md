@@ -5,9 +5,9 @@ description: Use whenever a session is about to spawn a subagent (builder, revie
 
 # agy subagents
 
-Workers (build, review, probe) run on agy, with a fallback to Claude Code Sonnet on 429. Opus only for intake, goal drafting, design and R2 review. Every worker (builder, reviewer, probe, diagnosis) goes through `/loopkit:agy` and `agy-run`, not the `Agent` tool (never fork to build); the Opus goal-drafting, design and R2 review subagents use the `Agent` tool. Orchestrators (L1, L2) and an L3 goal session's own thread stay Claude. Using `agy` is the standard route and needs no extra word from the owner; the hive rule's exceptions do not cover it.
+When a repo sets `"subagents": "agy"` in `.claude/loopkit.json` (`"claude"` is the default), workers (build, review, probe) run on `agy` through `/loopkit:agy` and `agy-run` (not the `Agent` tool; never fork to build), with a fallback to Claude Code Sonnet on 429; otherwise workers run as Claude Sonnet or Haiku subagents. Opus only for intake, goal drafting, design and R2 review (using the `Agent` tool). Orchestrators (L1, L2) and an L3 goal session's own thread stay Claude. Using `agy` needs no extra word from the owner; the hive rule's exceptions do not cover it.
 
-On `agy` the allowed models are `gemini-pro-orchestrator-neon`, `gemini-4-neon-xhigh`, and `gemini-4-hydrogen-low`; no others. Every call passes `--model` explicitly; never use `agy`'s default model.
+`agy-run`'s default models are `gemini-pro-orchestrator-neon` (`build`), `gemini-4-neon-xhigh` (`review`), and `gemini-4-hydrogen-low` (`probe`); a repo may override `build` (as one model id or per risk level `R0`/`R1`/`R2`) via `subagent_models.build` in `.claude/loopkit.json` (see Repo settings and `--risk` below). Every call passes `--model` explicitly; never use `agy`'s default model.
 
 `agy` always runs with `--dangerously-skip-permissions` (passed by `agy-run`), and Claude sessions run in bypass mode (`claude --dangerously-skip-permissions`, or `"permissions": {"defaultMode": "bypassPermissions"}` in `~/.claude/settings.json`), because a permission prompt in an unattended session leaves it stuck. Bypass mode does not skip Claude Code's own "can't parse this command" check (for example zsh `${=VAR}` expansions), so callers and briefs use plain separate commands.
 
@@ -15,11 +15,11 @@ On `agy` the allowed models are `gemini-pro-orchestrator-neon`, `gemini-4-neon-x
 
 | Level | Model | Use for |
 | --- | --- | --- |
-| `build` | `gemini-pro-orchestrator-neon` | Builders (default): `agy` routes Neon for planning and review and Hydrogen for edits and tests |
+| `build` | `gemini-pro-orchestrator-neon` | Builders (default, overridden by `subagent_models.build` in `.claude/loopkit.json` with `--risk R0\|R1\|R2`): `agy` routes Neon for planning and review and Hydrogen for edits and tests |
 | `review` | `gemini-4-neon-xhigh` | Every review but R2's, the UX review included |
 | `probe` | `gemini-4-hydrogen-low` | Read-only lookups and counts |
 
-`agy-run` defaults to `build` (`gemini-pro-orchestrator-neon`). Every review, security and the UX review included, runs on `review` (`gemini-4-neon-xhigh`); an R2 review runs on Opus. Read-only lookups and counts use `probe` (`gemini-4-hydrogen-low`).
+`agy-run` defaults to `build` (`gemini-pro-orchestrator-neon`, or the repo's `subagent_models.build` entry when set and selected with `--risk R0|R1|R2`). Every review, security and the UX review included, runs on `review` (`gemini-4-neon-xhigh`); an R2 review runs on Opus. Read-only lookups and counts use `probe` (`gemini-4-hydrogen-low`).
 
 ## Running a subagent
 
@@ -31,11 +31,17 @@ python3 <base>/scripts/agy-run --level review --cwd /path/to/repo --brief-file /
 python3 <base>/scripts/agy-run --level probe --cwd /path/to/repo "Find where X is defined."
 ```
 
-Usage: `agy-run [--level build|review|probe] [--cwd DIR] [--timeout SECONDS] [--json] [--add-dir DIR ...] (--brief-file FILE | PROMPT...)`. Use `--brief-file -` to read the brief from stdin, and `--` before a positional prompt starting with `-`. Defaults are `--level build`, `--timeout 1800` (`0` waits with no limit), and `--cwd .`.
+Usage: `agy-run [--level build|review|probe] [--risk R0|R1|R2] [--cwd DIR] [--timeout SECONDS] [--json] [--add-dir DIR ...] (--brief-file FILE | PROMPT...)`. Use `--brief-file -` to read the brief from stdin, and `--` before a positional prompt starting with `-`. Defaults are `--level build`, `--timeout 1800` (`0` waits with no limit), and `--cwd .`.
 
 `agy-run` always passes `--model`, `--dangerously-skip-permissions`, and `--print-timeout <SECONDS>s`, never passes `--mode`, closes `agy`'s stdin (`/dev/null`), and puts `-p` last with the prompt right after it. It prints the log path (`${TMPDIR:-/tmp}/loopkit-agy/<timestamp>-<pid>-<level>.log`, created mode `0600`) first, streams `agy`'s combined stdout and stderr to stdout while writing it to that log (continuing to log even if stdout closes), and exits with `agy`'s exit code (`128 + signal` when signalled, `127` if `agy` is missing, `126` if not executable, `124` if the watchdog stops a hung run after `--timeout` plus grace, or `2` on bad usage). For long jobs (builds, reviews), invoke the Bash tool with `run_in_background: true` and read the log file afterwards with the `Read` tool.
 
 The one-shot `agy -p` call is the route today. If a long `agy` run ever needs steering mid-run, `agy acp` (Agent Client Protocol over stdio) is the standard way to add it.
+
+### Repo settings and `--risk`
+
+A repo's `.claude/loopkit.json` accepts `"subagents"` (`"claude"` by default, or `"agy"` so `code_edit_guard.py` names `/loopkit:agy` and `agy-run --level build` in its refusal) and `"subagent_models"` (default `{}`, only key `"build"`): either one model id (e.g. `"model-fast"`) or a table `{"R0": "model-fast", "R1": "model-fast", "R2": "model-strong"}`, with ids matching `[A-Za-z0-9][A-Za-z0-9._:@/-]*`.
+
+For `--level build`, `--risk R0|R1|R2` picks the matching `subagent_models.build` entry from the `--cwd` repo (a single-id `subagent_models.build` also applies without `--risk`); missing settings or no `build` entry keep `gemini-pro-orchestrator-neon`, bad settings exit `2` with one line and launch nothing, and `--risk` with `review` or `probe` changes nothing.
 
 ## Credentials, production, and quota
 

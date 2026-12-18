@@ -107,20 +107,24 @@ done, the worktree is yours to remove (job 6).
    prompts; never start one another way. Every subagent prompt carries the rule: files are read and changed with the
    Read, Edit and Write tools only, never `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files
    (Bash runs programs), and the rule that it reports in its final report and messages no other session. Add the host's rule
-   for heavy checks, if it has one. Workers (build, review, probe) run on agy, with a fallback to Claude Code Sonnet on
-   429. Opus only for intake, goal drafting, design and R2 review. Workers go through `/loopkit:agy`, not the `Agent`
-   tool (never fork to build), at the level for their role: `build` (`gemini-pro-orchestrator-neon`, default; agy routes
-   Neon for planning and review and Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`, every review but
-   R2's, the UX review included), and `probe` (`gemini-4-hydrogen-low`, read-only lookups and counts). Every call passes
-   `--model`, never `agy`'s default model; orchestrator and L3 threads stay Claude. A plan step's `Model:` line names a
-   model from `write-goal/models.md`; work that needs credentials or production stays on a Claude Sonnet subagent.
-   Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to `build` agy
-   builder subagents (`gemini-pro-orchestrator-neon`, via `/loopkit:agy`), 3 to 6 at once while chunks wait, never above `max_parallel` (default 5; raise it in
-   `.claude/loopkit.json` for 6), within the host's heavy-check lock and memory. Each lane has its own worktree and
-   opens its own PR off main; a step whose `Lands:` line names a set or a plan PR follows that. One chunk is one ask, one PR, at
-   its level's target (write-goal, Risk levels: R0 15 min, R1 45 min, R2 2 h), at the lowest level the change allows. Independent chunks are never stacked: a chunk that needs another waits for its merge.
-   Independent items run at once, each on its own agy worker up to `max_parallel`; a PR never waits behind an unrelated
-   one; where only part of a change depends on something else, split it and ship the rest now.
+   for heavy checks, if it has one. Opus only for intake, goal drafting, design and R2 review; orchestrator and L3
+   threads stay Claude, and never fork to build. A repo's `.claude/loopkit.json` `"subagents"` setting chooses where
+   workers run: `"claude"` (default) uses Claude Sonnet subagents (Haiku when mechanical); `"agy"` routes workers
+   (build, review, probe) through `/loopkit:agy` (not the `Agent` tool), with a fallback to Claude Code Sonnet on 429,
+   at the level for their role: `build` (default `gemini-pro-orchestrator-neon`, or the repo's `subagent_models.build`
+   setting selected with `--risk R0|R1|R2`; agy routes Neon for planning and review and Hydrogen for edits and tests),
+   `review` (`gemini-4-neon-xhigh`, every review but R2's, the UX review included), and `probe` (`gemini-4-hydrogen-low`,
+   read-only lookups and counts). Every `agy` call passes `--model`, never `agy`'s default model. A plan step's `Model:`
+   line names a model from `write-goal/models.md`; work that needs credentials or production stays on a Claude Sonnet
+   subagent. Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to
+   builder subagents (using `agy-run --level build --risk R<n>` via `/loopkit:agy` when `"subagents": "agy"`), 3 to 6 at
+   once while chunks wait, never above `max_parallel` (default 5; raise it in `.claude/loopkit.json` for 6), within the
+   host's heavy-check lock and memory. Each lane has its own worktree and opens its own PR off main; a step whose
+   `Lands:` line names a set or a plan PR follows that. One chunk is one ask, one PR, at its level's target
+   (write-goal, Risk levels: R0 15 min, R1 45 min, R2 2 h), at the lowest level the change allows. Independent chunks are
+   never stacked: a chunk that needs another waits for its merge. Independent items run at once, each on its own worker
+   up to `max_parallel`; a PR never waits behind an unrelated one; where only part of a change depends on something else,
+   split it and ship the rest now.
 4. A goal's brief answers six things: the goal, and how done is checked by something outside the implementer;
    observability; data security; access control, with a test that a refused caller is refused; audit; the check after
    deploy. A gap is stated with its reason.
@@ -132,7 +136,7 @@ done, the worktree is yours to remove (job 6).
    if it has one, after its merge, and reports to L1 in digests.
    A PR opens, or leaves draft, only when its evidence, review rounds and `check-pr.py` are done on its head, so from
    open to merge only CI, the merge and the release step remain (under 10 minutes); send back one that opens early. Ready
-   means ready: a draft with green CI and that evidence is readied at once. A red PR in a batch is fixed on agy while the
+   means ready: a draft with green CI and that evidence is readied at once. A red PR in a batch is fixed by a worker while the
    train moves on. A fallback with a deadline starts at once when the wait has no owner. One
    ask per PR (a finding outside it is a new PR); an R1 diff is at most the `evidence` setting's `r1_lines` changed lines; a PR open or building
    past its level's target (R0 15 min, R1 45 min, R2 2 h, write-goal, Risk levels) stops, split or escalated.
@@ -164,7 +168,7 @@ done, the worktree is yours to remove (job 6).
 Each step and PR carries `Risk: R<n> because <reason>` (write-goal, Risk levels and run rules). You may raise a step's
 level, never lower it; the owner sets any depth. After 2 review rounds on a PR the reviewer splits blockers from
 follow-ups: you decide what blocks, and the follow-ups become issues. Hold your L3s to one lock trip per change, no
-stacked PRs, and workers on agy through `/loopkit:agy` (`build` with `gemini-pro-orchestrator-neon`, `review` with `gemini-4-neon-xhigh` for every review but R2's, the UX review included, `probe` with `gemini-4-hydrogen-low` for read-only lookups and counts, agy takes no other model, always passing `--model`; Claude Code Sonnet on 429; orchestrator and L3 threads stay Claude).
+stacked PRs, and workers per `.claude/loopkit.json`'s `"subagents"` setting (`"claude"` default: Sonnet, or Haiku when mechanical; `"agy"` routes workers through `/loopkit:agy` with `build` defaulting to `gemini-pro-orchestrator-neon` or the repo's `subagent_models.build` setting via `--risk R0|R1|R2`, `review` with `gemini-4-neon-xhigh` for every review but R2's the UX review included, `probe` with `gemini-4-hydrogen-low` for read-only lookups and counts, always passing `--model`, Claude Code Sonnet on 429; Opus only for intake, goal drafting, design and R2 review; orchestrator and L3 threads stay Claude).
 
 ## Never
 

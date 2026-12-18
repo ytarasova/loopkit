@@ -23,12 +23,14 @@ it, then CONSTITUTION.md and CLAUDE.md.
   response it got, the CLI command and its console output, UI screenshots at an https URL. Tests are Assurance, never
   a use case's proof; `check-pr.py` refuses a use case proven only by test-runner output.
 - Granted, in the owner's words: {{FILL: each permission with its command, e.g. "merge each PR with `gh pr merge --squash --admin` once its pre-merge checks pass, RFCs included", or "none"}}.
-- Subagents: Workers (build, review, probe) run on agy, with a fallback to Claude Code Sonnet on 429. Opus only for
-  intake, goal drafting, design and R2 review. Run workers through `/loopkit:agy` (not the `Agent` tool; never fork to
-  build) at the level for their role: `build` (`gemini-pro-orchestrator-neon`, default; `agy` routes Neon for planning
-  and review and Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`, every review but R2's, the UX review
-  included), and `probe` (`gemini-4-hydrogen-low`, read-only lookups and counts); `agy` takes no other model. Every call
-  passes `--model`, never `agy`'s default model; your own thread stays Claude.
+- Subagents: Opus only for intake, goal drafting, design and R2 review; your own thread stays Claude, and never fork to
+  build. Follow `.claude/loopkit.json`'s `"subagents"` setting: `"claude"` (default) uses Claude Sonnet subagents
+  (Haiku when mechanical); `"agy"` routes workers (build, review, probe) through `/loopkit:agy` (not the `Agent` tool),
+  with a fallback to Claude Code Sonnet on 429, at the level for their role: `build` (default
+  `gemini-pro-orchestrator-neon`, or the repo's `subagent_models.build` setting selected with `--risk R0|R1|R2`; `agy`
+  routes Neon for planning and review and Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`, every review
+  but R2's, the UX review included), and `probe` (`gemini-4-hydrogen-low`, read-only lookups and counts). Every `agy`
+  call passes `--model`, never `agy`'s default model.
 - Workers: each stops every background server it started, by pid, before its final report. You start long-lived stacks
   and port-forwards yourself, detached, never inside a subagent. At each sweep stop a worker with no tool call for 10
   minutes and read its result from its files (`agy-run`'s watchdog already covers agy runs).
@@ -45,9 +47,9 @@ it, then CONSTITUTION.md and CLAUDE.md.
 - Merging: you merge your own PRs. In a repo with no L2 you also run the release script, if it has one, after the merge,
   and report to L1 in digests.
 - Before a PR is marked ready or put to review: `check-pr.py <PR> --ready` ok (no conflict, no open change request).
-- No serial waits: independent items run at once, each on its own agy worker up to `max_parallel`; a PR never waits behind
+- No serial waits: independent items run at once, each on its own worker up to `max_parallel`; a PR never waits behind
   an unrelated one; when only part of a change is blocked, split it and ship the rest now.
-- A red PR in a batch is fixed on agy while the train moves on. A draft with green CI and its evidence is readied at once.
+- A red PR in a batch is fixed by a worker while the train moves on. A draft with green CI and its evidence is readied at once.
   A fallback with a deadline starts at once when the wait has no owner.
 - Never idle with ready work: "Waiting" names the external thing (CI run id, merge-queue position) and its ETA.
 - Report in the shape of the report template (write-goal, templates/report.md), and end with the evidence report

@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-KIT = "0.14.79"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
+KIT = "0.14.82"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
 
 
 def session_name(s: str) -> bool:
@@ -16,6 +16,8 @@ def session_name(s: str) -> bool:
 
 
 PARENT = re.compile(r"^Level: L[0-3]\. Parent: (.+?)\.?$", re.M)  # the master plan header's one line; check-goal and page both read it
+MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@/-]*")
+RISKS = ("R0", "R1", "R2")
 
 
 SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,6 +47,8 @@ DEFAULTS = {
     "clauses": {},  # {"<rule name>": "§<clause>"}: the repo's own numbers for CLAUSES, merged over them in load()
     "evidence": {"r1_lines": 200},  # the most changed lines an R1 diff has before check-pr.py warns
     "mutation": "required",  # "none": a repo that is not mission critical; check-pr.py asks for no mutation result at any level
+    "subagents": "claude",  # "claude" or "agy"
+    "subagent_models": {},  # {"build": "<model>" | {"R0": "<model>", "R1": "<model>", "R2": "<model>"}}
 }
 CLAUSES = {  # every constitution clause the kit cites, by stable name, at this kit's own numbering; the one place a number is written
     "people_data": "§VIII.4",  # a choice about people or their data is asked, not ruled
@@ -65,14 +69,50 @@ def to_top() -> None:
     os.chdir(top.stdout.strip() or ".")
 
 
-def load() -> dict:
+_SUBAGENT_MODELS_ERR = 'subagent_models must be {} or {"build": "<model>" | {"R0": "<model>", "R1": "<model>", "R2": "<model>"}}'
+
+
+def _model_id(x: object) -> bool:
+    return isinstance(x, str) and bool(MODEL_ID.fullmatch(x))
+
+
+def _read_raw(top: str = "") -> dict:
+    """Read and parse `.claude/loopkit.json` as a JSON object, or `{}` when absent."""
+    path = os.path.join(top, FILE) if top else FILE
+    if not os.path.lexists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+    except json.JSONDecodeError as e:
+        sys.exit(f"{FILE} is not valid JSON: {e}")
+    except (OSError, UnicodeDecodeError) as e:
+        sys.exit(f"{FILE}: {e}")
+    if not isinstance(raw, dict):
+        sys.exit(f"{FILE} must be a JSON object")
+    return raw
+
+
+def _valid_subagent_models(sm: object) -> bool:
+    if not isinstance(sm, dict) or (set(sm) - {"build"}):
+        return False
+    if "build" not in sm:
+        return True
+    b = sm["build"]
+    return _model_id(b) or (isinstance(b, dict) and set(b) == set(RISKS) and all(_model_id(v) for v in b.values()))
+
+
+def load_subagent_models(top: str = "") -> dict:
+    """Validate and return only `subagent_models` from `.claude/loopkit.json`."""
+    sm = _read_raw(top).get("subagent_models", {})
+    if not _valid_subagent_models(sm):
+        sys.exit(f"{FILE}: {_SUBAGENT_MODELS_ERR}")
+    return dict(sm)
+
+
+def load(top: str = "") -> dict:
     cfg = dict(DEFAULTS)
-    if os.path.exists(FILE):
-        try:
-            with open(FILE) as f:
-                cfg.update(json.load(f))
-        except json.JSONDecodeError as e:
-            sys.exit(f"{FILE} is not valid JSON: {e}")
+    cfg.update(_read_raw(top))
     bad = []
     if cfg["ends_at"] not in ("pr", "production"):
         bad.append(f'ends_at is {cfg["ends_at"]!r}; use "pr" or "production"')
@@ -134,7 +174,7 @@ def load() -> dict:
         bad.append('goal_rules must be {"text": "rule"}')
     try:
         re.compile(cfg["rollback_pattern"])
-    except re.error as e:
+    except (re.error, TypeError) as e:
         bad.append(f"rollback_pattern is not a regex: {e}")
     cl = cfg["clauses"]
     if not isinstance(cl, dict) or not all(k in CLAUSES and isinstance(v, str) and re.fullmatch(r"§[IVXLC]+(\.\d+)?", v) for k, v in cl.items()):
@@ -144,8 +184,14 @@ def load() -> dict:
         bad.append(f'evidence must be {json.dumps(DEFAULTS["evidence"])}: any of those keys, each a positive whole number')
     if cfg["mutation"] not in ("required", "none"):
         bad.append(f'mutation is {cfg["mutation"]!r}; use "required" or "none"')
+    if not isinstance(cfg["subagents"], str) or cfg["subagents"] not in ("claude", "agy"):
+        bad.append(f'subagents is {cfg["subagents"]!r}; use "claude" or "agy"')
+    sm = cfg["subagent_models"]
+    if not _valid_subagent_models(sm):
+        bad.append(_SUBAGENT_MODELS_ERR)
     if bad:
         sys.exit(f"{FILE}: " + "; ".join(bad))
+    cfg["subagent_models"] = dict(sm) if isinstance(sm, dict) else {}
     cfg["evidence"] = {**DEFAULTS["evidence"], **ev}
     if cfg["mutation"] == "none":  # check-pr.py then neither asks for nor reads a mutation result
         cfg["assurance"] = [c for c in cfg["assurance"] if str(c).lower() != "mutation"]  # a partial map keeps the default for each key it leaves out

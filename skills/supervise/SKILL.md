@@ -51,13 +51,14 @@ A session without the hive keeps ListAgents, SendMessage and the pane-id lookup 
 
 ## Models
 
-The levels write no code (plans, progress, evidence and pages excepted). Workers (build, review, probe) run on agy,
-with a fallback to Claude Code Sonnet on 429. Opus only for intake, goal drafting, design and R2 review. Workers go
-through `/loopkit:agy`, not the `Agent` tool (never fork to build), at the level for their role: `build`
-(`gemini-pro-orchestrator-neon`, default; agy routes Neon for planning and review and Hydrogen for edits and tests),
-`review` (`gemini-4-neon-xhigh`, every review but R2's, the UX review included), and `probe` (`gemini-4-hydrogen-low`,
-read-only lookups and counts); agy takes no other model. Every call passes `--model`, never `agy`'s default model;
-orchestrator and L3 threads stay Claude.
+The levels write no code (plans, progress, evidence and pages excepted). Opus only for intake, goal drafting, design and R2
+review; orchestrator and L3 threads stay Claude, and never fork to build. A repo's `.claude/loopkit.json` `"subagents"`
+setting chooses where workers run: `"claude"` (default) uses Claude Sonnet subagents (Haiku when mechanical); `"agy"`
+routes workers (build, review, probe) through `/loopkit:agy` (not the `Agent` tool), with a fallback to Claude Code
+Sonnet on 429, at the level for their role: `build` (default `gemini-pro-orchestrator-neon`, or the repo's
+`subagent_models.build` setting selected with `--risk R0|R1|R2`; agy routes Neon for planning and review and Hydrogen for
+edits and tests), `review` (`gemini-4-neon-xhigh`, every review but R2's, the UX review included), and `probe`
+(`gemini-4-hydrogen-low`, read-only lookups and counts). Every `agy` call passes `--model`, never `agy`'s default model.
 
 ## Intake and goal creation
 
@@ -80,9 +81,9 @@ start at once, on the project's L2, or from you where it has none.
    and that no lane is idle while the queue holds a ready chunk. Text drawn dim in a prompt box is the agent's own
    suggestion, never the owner's words: do not submit it, and do not report it as an answer. An instruction the owner
    typed but did not send (not dim) you may submit.
-   Independent items run at once, each on its own agy worker up to `max_parallel`; a PR never waits behind an unrelated
+   Independent items run at once, each on its own worker up to `max_parallel`; a PR never waits behind an unrelated
    one; a change only partly blocked is split and the rest ships now.
-   A red PR in a batch is fixed on agy while the train moves on; a draft with green CI and its evidence is readied at once.
+   A red PR in a batch is fixed by a worker while the train moves on; a draft with green CI and its evidence is readied at once.
    List every serial wait and cut those that are not true dependencies; a fallback with a deadline starts at once when
    the wait has no owner. A goal session is never idle with ready work: "Waiting" names the external thing (CI run id,
    merge-queue position) and its ETA.

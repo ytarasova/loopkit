@@ -1151,7 +1151,7 @@ def level_actual_test() -> None:
         assert ran("dispatch", "1.1").returncode == 0 and ran("report", "finish", "5", "--step", "1.1", "merged").returncode == 0
         text = open(f"{repo}/docs/plans/2026-01-01-t-progress.md").read()
         assert re.search(r"UTC: dispatched Plan 1 step 1\n", text), text
-        assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual 0m\n", text), text
+        assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual [01]m\n", text), text
         assert ran("report", "finish", "6", "--step", "1.2", "x").returncode == 0  # step 2 has no risk line here
         assert "finish merged: #6: x; level unknown" in open(f"{repo}/docs/plans/2026-01-01-t-progress.md").read()
         pf = f"{repo}/docs/plans/2026-01-01-t-progress.md"
@@ -1167,6 +1167,173 @@ def level_actual_test() -> None:
         assert got.returncode == 1 and "no master plan at" in got.stderr and "Traceback" not in got.stderr and open(pf).read() == before, got
         for args in (("dispatch", "1"), ("report", "live", "5", "--step", "1.1", "x"), ("report", "finish", "5", "--step", "x", "y")):
             assert ran(*args).returncode != 0, args
+
+
+def run_record_flags_test() -> None:
+    """progress.py: `dispatch` accepts optional `--runner` and `--model`, and `report finish --step` carries them after the minutes."""
+    prog = importlib.import_module("progress")
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, _ = goal_fixture(tmp)
+        m, risk = texts["master"], "Risk: R1 because filled."
+        note = lambda level, log, at: prog.level_note(m.replace(risk, f"Risk: {level} because x.", 1), log, "1.1", at)
+        both = "## Log\n\n- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; runner agy, model strong-model-1.0\n"
+        assert note("R1", both, "2026-01-01 10:15") == "level R1, target 45m, actual 15m, runner agy, model strong-model-1.0"
+        assert note("R1", both, "2026-01-01 10:46") == "level R1, target 45m, actual 46m, over target, runner agy, model strong-model-1.0"
+        assert note("R1", "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; runner agy\n", "2026-01-01 10:10") == \
+            "level R1, target 45m, actual 10m, runner agy"
+        assert note("R1", "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; model fast-model-1\n", "2026-01-01 10:10") == \
+            "level R1, target 45m, actual 10m, model fast-model-1"
+        assert note("R1", "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1\n", "2026-01-01 10:10") == \
+            "level R1, target 45m, actual 10m"  # without flags, unchanged
+        assert prog.level_note(m.replace(risk, "", 1), both, "1.1", "2026-01-01 10:15") == \
+            "level unknown (no risk line), runner agy, model strong-model-1.0"
+        assert note("R1", "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 12; runner agy, model strong-model-1.0\n", "2026-01-01 10:10") \
+            .endswith("(no dispatch stamp)")
+        check()
+        ran = lambda *a: run("progress.py", "t", "2026-01-01", *a, cwd=repo)
+        pf = f"{repo}/docs/plans/2026-01-01-t-progress.md"
+        # CLI with both flags (letters, digits, ., _, -)
+        assert ran("dispatch", "1.1", "--runner", "agy_1", "--model", "strong-model-1.0").returncode == 0
+        assert ran("report", "finish", "5", "--step", "1.1", "merged").returncode == 0
+        text = open(pf).read()
+        assert re.search(r"UTC: dispatched Plan 1 step 1; runner agy_1, model strong-model-1\.0\n", text), text
+        assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual [01]m, runner agy_1, model strong-model-1\.0\n", text), text
+        # --model before --runner still writes runner then model; single flags work too
+        assert ran("dispatch", "1.2", "--model", "fast-model-1", "--runner", "claude").returncode == 0
+        assert re.search(r"UTC: dispatched Plan 1 step 2; runner claude, model fast-model-1\n", open(pf).read())
+        assert ran("dispatch", "1.3", "--runner", "agy").returncode == 0
+        assert re.search(r"UTC: dispatched Plan 1 step 3; runner agy\n", open(pf).read())
+        assert ran("dispatch", "1.5", "--model", "fast-model-1").returncode == 0
+        assert re.search(r"UTC: dispatched Plan 1 step 5; model fast-model-1\n", open(pf).read())
+        # without flags: exact same line as before
+        assert ran("dispatch", "1.4").returncode == 0
+        assert re.search(r"UTC: dispatched Plan 1 step 4\n", open(pf).read())
+        # lettered step id 1.2a: flags round-trip and 1.2 never matches 1.2a or vice versa
+        m_letter = m.replace(
+            " Lands: main.",
+            " Lands: main.\n2. second Proves UC1. Model: sonnet, a specified function. Estimate: 1h. Risk: R1 because filled. Lands: main."
+            "\n2a. split Proves UC1. Model: sonnet, a specified function. Estimate: 1h. Risk: R0 because split. Lands: main.",
+            1,
+        )
+        assert prog.level_note(m_letter, "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 2; runner claude, model fast-model-1\n", "1.2a", "2026-01-01 10:10") == \
+            "level R0, target 15m, actual unknown (no dispatch stamp)"
+        assert prog.level_note(m_letter, "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 2a; runner agy, model strong-model-1.0\n", "1.2", "2026-01-01 10:10") == \
+            "level R1, target 45m, actual unknown (no dispatch stamp)"
+        check(master=m_letter)
+        assert ran("dispatch", "1.2a", "--runner", "agy", "--model", "strong-model-1.0").returncode == 0
+        assert ran("report", "finish", "7", "--step", "1.2", "other").returncode == 0
+        assert ran("report", "finish", "8", "--step", "1.2a", "merged").returncode == 0
+        text = open(pf).read()
+        assert re.search(r"UTC: finish merged: #7: other; level R1, target 45m, actual unknown \(no dispatch stamp\)\n", text), text
+        assert re.search(r"UTC: finish merged: #8: merged; level R0, target 15m, actual [01]m, runner agy, model strong-model-1\.0\n", text), text
+        check(master=m_letter)
+        assert ran("dispatch", "1.2", "--runner", "claude", "--model", "fast-model-1").returncode == 0
+        assert ran("report", "finish", "9", "--step", "1.2a", "other").returncode == 0
+        assert re.search(r"UTC: finish merged: #9: other; level R0, target 15m, actual unknown \(no dispatch stamp\)\n", open(pf).read())
+        # usage mentions the flags and token rule
+        usage = ran("dispatch")
+        assert usage.returncode != 0 and "--runner" in usage.stderr and "--model" in usage.stderr and "may not start with -" in usage.stderr, usage.stderr
+
+
+def run_record_bad_token_test() -> None:
+    """progress.py: `dispatch` refuses bad `--runner`/`--model` tokens and malformed flags with one refusal line, without touching the progress file."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, _, check, _ = goal_fixture(tmp)
+        check()
+        ran = lambda *a: run("progress.py", "t", "2026-01-01", *a, cwd=repo)
+        pf = f"{repo}/docs/plans/2026-01-01-t-progress.md"
+        before = open(pf).read()
+        bad_tokens = (
+            ("dispatch", "1.1", "--runner", "agy 1"),
+            ("dispatch", "1.1", "--model", "fast model"),
+            ("dispatch", "1.1", "--runner", "agy,claude"),
+            ("dispatch", "1.1", "--model", "fast/1"),
+            ("dispatch", "1.1", "--model", "a;b"),
+            ("dispatch", "1.1", "--runner", ""),
+            ("dispatch", "1.1", "--model", "a\nb"),
+            ("dispatch", "1.1", "--model", "fast-model-1\n"),
+            ("dispatch", "1.1", "--runner"),
+            ("dispatch", "1.1", "--model"),
+            ("dispatch", "1.1", "--runner", "-h"),
+            ("dispatch", "1.1", "--runner", "--model", "strong-model-1.0"),
+            ("dispatch", "1.1", "--runner", "--help"),
+            ("dispatch", "1.1", "--model", "--runner", "agy"),
+        )
+        for args in bad_tokens:
+            got = ran(*args)
+            lines = got.stderr.strip().splitlines()
+            assert got.returncode != 0 and len(lines) == 1 and args[2] in lines[0] and "one token" in lines[0] and "may not start with -" in lines[0] and open(pf).read() == before, \
+                (args, got.returncode, got.stderr)
+        for args in (
+            ("dispatch", "1.1", "--runner", "agy", "--runner", "claude"),
+            ("dispatch", "1.1", "--model", "fast-model-1", "--model", "strong-model-1.0"),
+            ("dispatch", "1.1", "--other", "x"),
+            ("dispatch", "1.1", "extra"),
+        ):
+            got = ran(*args)
+            lines = got.stderr.strip().splitlines()
+            assert got.returncode != 0 and len(lines) == 1 and "Traceback" not in lines[0] and open(pf).read() == before, \
+                (args, got.returncode, got.stderr)
+
+
+def run_record_latest_dispatch_test() -> None:
+    """progress.py: when a step is dispatched twice, `report finish --step` takes time, runner and model from the latest dispatch."""
+    prog = importlib.import_module("progress")
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, _ = goal_fixture(tmp)
+        m = texts["master"]
+        log = (
+            "## Log\n\n"
+            "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; runner agy, model strong-model-1.0\n"
+            "- 2026-01-01 10:30 UTC: dispatched Plan 1 step 1; runner claude, model fast-model-1\n"
+        )
+        assert prog.level_note(m, log, "1.1", "2026-01-01 10:40") == "level R1, target 45m, actual 10m, runner claude, model fast-model-1"
+        plain_second = (
+            "## Log\n\n"
+            "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; runner agy, model strong-model-1.0\n"
+            "- 2026-01-01 10:30 UTC: dispatched Plan 1 step 1\n"
+        )
+        assert prog.level_note(m, plain_second, "1.1", "2026-01-01 10:40") == "level R1, target 45m, actual 10m"
+        # non-dispatch tails or notes after the step are ignored: earlier real dispatch time and metadata remain
+        for tail in (
+            " (retry)",
+            "; retry note",
+            "; checked, still running",
+            "; switched, model changed",
+            "; model fast-model-1, extra",
+            "; runner -foo",
+            "; model fast-model-1, runner agy",
+            "; runner agy, runner claude",
+        ):
+            stamped_then_note = (
+                "## Log\n\n"
+                "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; runner agy, model strong-model-1.0\n"
+                f"- 2026-01-01 10:30 UTC: dispatched Plan 1 step 1{tail}\n"
+            )
+            assert prog.level_note(m, stamped_then_note, "1.1", "2026-01-01 10:40") == \
+                "level R1, target 45m, actual 40m, runner agy, model strong-model-1.0", tail
+            plain_then_note = (
+                "## Log\n\n"
+                "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1\n"
+                f"- 2026-01-01 10:30 UTC: dispatched Plan 1 step 1{tail}\n"
+            )
+            assert prog.level_note(m, plain_then_note, "1.1", "2026-01-01 10:40") == \
+                "level R1, target 45m, actual 40m", tail
+            assert prog.level_note(m, f"- 2026-01-01 10:30 UTC: dispatched Plan 1 step 1{tail}\n", "1.1", "2026-01-01 10:40") \
+                .endswith("(no dispatch stamp)"), tail
+        check()
+        ran = lambda *a: run("progress.py", "t", "2026-01-01", *a, cwd=repo)
+        pf = f"{repo}/docs/plans/2026-01-01-t-progress.md"
+        assert ran("dispatch", "1.1", "--runner", "agy", "--model", "strong-model-1.0").returncode == 0
+        assert ran("dispatch", "1.1", "--runner", "claude", "--model", "fast-model-1").returncode == 0
+        assert ran("report", "finish", "5", "--step", "1.1", "merged").returncode == 0
+        text = open(pf).read()
+        assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual [01]m, runner claude, model fast-model-1\n", text), text
+        # a later dispatch without flags clears runner/model for a subsequent finish
+        assert ran("dispatch", "1.1").returncode == 0
+        assert ran("report", "finish", "6", "--step", "1.1", "again").returncode == 0
+        text = open(pf).read()
+        assert re.search(r"UTC: finish merged: #6: again; level R1, target 45m, actual [01]m\n", text), text
 
 
 def step_model_1a_test() -> None:
@@ -2841,9 +3008,148 @@ def test_hook_paths_test() -> None:
     assert not missing, f"a hook names a file that does not exist: {missing}"
 
 
+def subagent_settings_test() -> None:
+    """The `subagents` and `subagent_models` settings: defaults, explicit repo path, valid forms, and refusal of bad values."""
+    cfg = __import__("importlib").import_module("config")
+    assert cfg.DEFAULTS["subagents"] == "claude"
+    assert cfg.DEFAULTS["subagent_models"] == {}
+
+    def run_load(repo: str, arg: str = "") -> subprocess.CompletedProcess:
+        code = "import config, json, sys; print(json.dumps(config.load(sys.argv[1]) if sys.argv[1] else config.load()))"
+        return subprocess.run([sys.executable, "-c", code, arg], capture_output=True, text=True, cwd=repo,
+                              env={**os.environ, "PYTHONPATH": HERE})
+
+    def run_subagent_models(repo: str, arg: str = "") -> subprocess.CompletedProcess:
+        code = ("import config, json, sys; "
+                "print(json.dumps(config.load_subagent_models(sys.argv[1]) if sys.argv[1] else config.load_subagent_models()))")
+        return subprocess.run([sys.executable, "-c", code, arg], capture_output=True, text=True, cwd=repo,
+                              env={**os.environ, "PYTHONPATH": HERE})
+
+    with tempfile.TemporaryDirectory() as repo:
+        os.makedirs(f"{repo}/.claude")
+        # Missing .claude/loopkit.json loads defaults.
+        r = run_load(repo)
+        assert r.returncode == 0 and json.loads(r.stdout)["subagents"] == "claude" and json.loads(r.stdout)["subagent_models"] == {}, r.stderr
+        r = run_subagent_models(repo)
+        assert r.returncode == 0 and json.loads(r.stdout) == {}, r.stderr
+
+        # config.load(repo) and config.load_subagent_models(repo) read from explicit repo path without changing cwd.
+        with open(f"{repo}/.claude/loopkit.json", "w", encoding="utf-8") as f:
+            json.dump({"subagents": "agy", "subagent_models": {"build": "model-fast"}}, f)
+        r = run_load(tempfile.gettempdir(), repo)
+        assert r.returncode == 0, r.stderr
+        loaded = json.loads(r.stdout)
+        assert loaded["subagents"] == "agy" and loaded["subagent_models"] == {"build": "model-fast"}, loaded
+        r = run_subagent_models(tempfile.gettempdir(), repo)
+        assert r.returncode == 0 and json.loads(r.stdout) == {"build": "model-fast"}, r.stderr
+
+        def write_raw(raw: str) -> None:
+            with open(f"{repo}/.claude/loopkit.json", "w", encoding="utf-8") as f:
+                f.write(raw)
+
+        for ok in (
+            {"subagents": "claude"},
+            {"subagents": "agy"},
+            {"subagent_models": {}},
+            {"subagent_models": {"build": "model-fast"}},
+            {"subagent_models": {"build": "model-fast.1_2:3@4/5"}},
+            {"subagent_models": {"build": "m"}},
+            {"subagent_models": {"build": {"R0": "model-fast", "R1": "model-fast", "R2": "model-strong"}}},
+        ):
+            write_raw(json.dumps(ok))
+            r = run_load(repo)
+            assert r.returncode == 0, (ok, r.stderr)
+
+        for bad in ("", "other", "AGY", None, True, 1, ["agy"], {}):
+            write_raw(json.dumps({"subagents": bad}))
+            r = run_load(repo)
+            assert r.returncode == 1 and "subagents" in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
+
+        bad_models = (
+            "model-fast",
+            None,
+            [],
+            1,
+            {"review": "model-strong"},
+            {"probe": "model-fast"},
+            {"build": "model-fast", "review": "model-strong"},
+            {"build": ""},
+            {"build": "-model-fast"},
+            {"build": ".model-fast"},
+            {"build": "model fast"},
+            {"build": "model-fast\n"},
+            {"build": "model;fast"},
+            {"build": None},
+            {"build": 1},
+            {"build": []},
+            {"build": {}},
+            {"build": {"R0": "model-fast", "R1": "model-fast"}},
+            {"build": {"R0": "model-fast", "R1": "model-fast", "R2": "model-strong", "R3": "model-strong"}},
+            {"build": {"r0": "model-fast", "r1": "model-fast", "r2": "model-strong"}},
+            {"build": {"R0": "-bad", "R1": "model-fast", "R2": "model-strong"}},
+            {"build": {"R0": "model-fast", "R1": 42, "R2": "model-strong"}},
+        )
+        for bad in bad_models:
+            write_raw(json.dumps({"subagent_models": bad}))
+            r = run_load(repo)
+            assert r.returncode == 1 and "subagent_models" in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
+
+        for non_obj in ("[]", '"hi"', "null"):
+            write_raw(non_obj)
+            for fn in (run_load, run_subagent_models):
+                r = fn(repo)
+                assert r.returncode == 1 and "Traceback" not in r.stderr, (non_obj, fn, r.stderr)
+
+        cfg_path = f"{repo}/.claude/loopkit.json"
+        with open(cfg_path, "wb") as f:
+            f.write(b"\xff\xfe")
+        for fn in (run_load, run_subagent_models):
+            r = fn(repo)
+            assert r.returncode == 1 and "Traceback" not in r.stderr, ("invalid-utf8", fn, r.stderr)
+
+        os.unlink(cfg_path)
+        os.symlink(f"{repo}/.claude/missing.json", cfg_path)
+        for fn in (run_load, run_subagent_models):
+            r = fn(repo)
+            assert r.returncode == 1 and "Traceback" not in r.stderr, ("dangling-symlink", fn, r.stderr)
+        os.unlink(cfg_path)
+
+        # load_subagent_models ignores unrelated bad keys and validates only subagent_models.
+        for unrelated_bad, expected_sm in (
+            ({"ends_at": "staging"}, {}),
+            ({"subagents": "bogus"}, {}),
+            ({"rollback_pattern": 123}, {}),
+            ({"ends_at": "staging", "subagent_models": {"build": "model-fast"}}, {"build": "model-fast"}),
+        ):
+            write_raw(json.dumps(unrelated_bad))
+            r = run_subagent_models(repo)
+            assert r.returncode == 0 and json.loads(r.stdout) == expected_sm, (unrelated_bad, r.stderr)
+
+        for bad_sm in (None, {"build": "-evil"}, {"review": "model-strong"}):
+            write_raw(json.dumps({"subagent_models": bad_sm}))
+            r = run_subagent_models(repo)
+            assert r.returncode == 1 and "subagent_models" in r.stderr and "Traceback" not in r.stderr, (bad_sm, r.stderr)
+
+
+def rollback_pattern_test() -> None:
+    """config.load() refuses non-string and invalid-regex rollback_pattern cleanly without a Traceback."""
+    def run_load(repo: str) -> subprocess.CompletedProcess:
+        code = "import config, json; print(json.dumps(config.load()))"
+        return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=repo,
+                              env={**os.environ, "PYTHONPATH": HERE})
+
+    with tempfile.TemporaryDirectory() as repo:
+        os.makedirs(f"{repo}/.claude")
+        for bad in (123, None, "["):
+            with open(f"{repo}/.claude/loopkit.json", "w", encoding="utf-8") as f:
+                json.dump({"rollback_pattern": bad}, f)
+            r = run_load(repo)
+            assert r.returncode == 1 and "rollback_pattern" in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
+
+
 TESTS = (test_hook_paths_test, skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-         template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, gemini_models_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
+         template_rules_test, clause_map_test, mutation_box_test, subagent_settings_test, rollback_pattern_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, run_record_flags_test, run_record_bad_token_test, run_record_latest_dispatch_test, step_model_1a_test, gemini_models_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 
 
 def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
@@ -3591,6 +3897,63 @@ def kit_flow_test() -> None:
                         text = f.read()
                     for word in (w for w in me if len(w) > 2):
                         assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
+
+
+def token_spend_test() -> None:
+    """token-spend.py: a fixture project with a human turn (an agy call in it), a tool result, a wake turn and a subagent file,
+    run with --merged 2: the class counts, one dollar figure worked by hand, the agy count and the per-PR Signal."""
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def user(content, **extra) -> dict:
+        return {"type": "user", "timestamp": now, "message": {"content": content}, **extra}
+
+    def asst(model, usage, *blocks, mid=None) -> dict:
+        return {"type": "assistant", "timestamp": now, "message": {"id": mid, "model": model, "usage": usage, "content": list(blocks)}}
+
+    sonnet = {"input_tokens": 1000, "cache_creation_input_tokens": 2000, "cache_read_input_tokens": 10000, "output_tokens": 500,
+              "cache_creation": {"ephemeral_5m_input_tokens": 1000, "ephemeral_1h_input_tokens": 1000}}
+    main_rows = [
+        user("do it", origin={"kind": "human"}),
+        # one response over two rows: the usage counts once (the larger), the second row's agy call still counts
+        asst("claude-sonnet-5-5", {**sonnet, "output_tokens": 1}, mid="m1"),
+        asst("claude-sonnet-5-5", sonnet, {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "agy run x"}}, mid="m1"),
+        user([{"type": "tool_result", "content": "ok"}]),
+        user("summary", isCompactSummary=True),
+        user("<local-command-stdout>x</local-command-stdout>"),
+        user("meta", isMeta=True),
+        asst("<synthetic>", {"input_tokens": 9}),
+        asst("claude-sonnet-5-5", {"input_tokens": 0, "output_tokens": 0}),
+        asst("claude-sonnet-5-5", {"input_tokens": 1000}),  # still the human task: none of the three rows above started one
+        user("<cross-session-message from=a>hi</cross-session-message>"),
+        asst("claude-opus-5-5", {"input_tokens": 100, "output_tokens": 100}),
+        user("run the check", isMeta=True, promptSource="system"),  # a scheduled prompt: its own task
+        asst("claude-sonnet-5-5", {"input_tokens": 1000}),
+    ]
+    with tempfile.TemporaryDirectory() as tmp:
+        sub = os.path.join(tmp, "-x-loopkit", "s1", "subagents")
+        os.makedirs(sub)
+        with open(os.path.join(tmp, "-x-loopkit", "s1.jsonl"), "w") as f:
+            f.write("\n".join(json.dumps(r) for r in main_rows) + "\nnot json\n")
+        with open(os.path.join(tmp, "-x-loopkit", "s2.jsonl"), "w") as f:  # a resumed session's copy adds nothing
+            f.write("\n".join(json.dumps(r) for r in main_rows[:3]) + "\n")
+        with open(os.path.join(sub, "a.jsonl"), "w") as f:
+            f.write(json.dumps(asst("claude-sonnet-5-5", {"input_tokens": 1000, "output_tokens": 0})) + "\n")
+        r = run_cli("token-spend.py", "--projects-dir", tmp, "--match", "loopkit", "--merged", "2", "--json", cwd=tmp)
+        assert r.returncode == 0, r.stderr
+        out = json.loads(r.stdout)
+        counts = {c: v["tasks"] for c, v in out["classes"].items()}
+        assert counts == {"human": 1, "wake": 1, "notification": 0, "other": 1, "subagent": 1}, counts
+        # sonnet $2 in / $10 out, cache read 5%: 1000*2 + 1000*2*1.25 + 1000*2*2 + 10000*2*0.05 + 500*10 = 14,500
+        # millionths, plus 1000*2 for the last row = 16,500
+        assert abs(out["classes"]["human"]["usd"] - 0.0165) < 1e-9, out["classes"]["human"]
+        assert out["agy"]["calls"] == 1 and abs(out["agy"]["usd"] - 0.0165) < 1e-9, out["agy"]
+        assert out["skipped_lines"] == 1
+        assert abs(out["total_usd"] - 0.0229) < 1e-9 and abs(out["usd_per_merged_pr"] - 0.01145) < 1e-9, out
+        text = run_cli("token-spend.py", "--projects-dir", tmp, "--match", "loopkit", "--merged", "2", cwd=tmp).stdout
+        assert "Claude $ per merged PR: 0.01 (window 7 days, 2 PRs)" in text, text
+
+
+TESTS += (token_spend_test,)
 
 
 def main() -> None:
