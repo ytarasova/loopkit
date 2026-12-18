@@ -79,8 +79,7 @@ TypeScript, lint with ruff, tests with the language's standard runner. A home-gr
 
 A repo that is not mission critical sets `"mutation": "none"` in `.claude/loopkit.json` (`check-pr.py` then asks for no
 mutation result at any level and says it skipped it) and keeps `risk_r2` to the paths that can harm the owner's machine,
-data or credentials; everything else is at most R1 (tests plus one Sonnet review). The default is `"required"`.
-`"mutation_levels": ["R2"]` asks for a result at R2 only (default `["R1", "R2"]`); where one is asked, "not-applicable" passes only for a diff with no code.
+data or credentials; everything else is at most R1 (tests plus one Sonnet review). The default is `"required"`; `"mutation_levels": ["R2"]` asks at R2 only (default `["R1", "R2"]`), and "not-applicable" passes only for a diff with no code.
 
 One ask per PR; a PR opens, or leaves
 draft, only when its evidence, review rounds and `check-pr.py` are done on its head; open to merge is CI, the merge and the release step, under 10 minutes (see Effort follows the ask for 2x-budget stops, found work, and small first versions).
