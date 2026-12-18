@@ -9,6 +9,9 @@ $2 / $10. Read current prices and model names from the docs before quoting them;
 
 ## The orchestrator: Opus 5.5 or Fable 5.2
 
+The plan's `Orchestrator:` is the model for the goal's design decisions. The sessions themselves are started with an
+explicit model: L1 on Opus, L2 and L3 on Sonnet (the supervise and orchestrate skills).
+
 Opus 5.5 is the default: long-running agentic coding and knowledge work. Fable 5.2 is the most capable model, for demanding
 reasoning and long-horizon agentic work, at twice Opus's price. The docs' own advice: start on Opus, move to Fable when Opus at
 higher effort still falls short.
@@ -27,8 +30,8 @@ An L3 goal session may run on **Sonnet 5.5** (`new-goal.py --orchestrator "Sonne
 
 The master plan writes `Model: <haiku | sonnet | opus>` on every step, with its reason in a few words. The orchestrator
 dispatches each subagent on that model. Code-writing subagents (implement, fix, port, write tests) run on sonnet, or haiku
-for mechanical work. Opus or fable is for orchestration, the design written before a build, the diagnosis of a failed gate,
-and reviews; the orchestrator session writes no code itself, review fixes included. `check-goal.py` fails a step on opus or
+for mechanical work. Opus or fable is for intake, goal drafting, design decisions (the design written before a build, a
+failed gate's diagnosis) and R2 review; the orchestrator session writes no code itself, review fixes included. `check-goal.py` fails a step on opus or
 fable (from kit 0.14.5) unless its title starts with design, review, diagnose or orchestrate (after fresh-context, whole-*,
 final, ux or security) and the whole step before its `Model:` names no second build verb; a design word later in the line does not exempt it.
 
@@ -36,9 +39,9 @@ final, ux or security) and the whole step before its `Model:` names no second bu
 | --- | --- | --- |
 | haiku | Mechanical work with an output a script can check: a rename across files, a grep sweep, an inventory, collecting command output, rendering CLI pictures, running the checkers | Anything that decides, designs or reviews |
 | sonnet | Every build: a function and its tests, a screen from a design, a fix, a port, a cross-module change once its design is written, docs, an evidence walkthrough, most correctness reviews | Open design, a failure nobody understands yet |
-| opus | Design written before a build (concurrency, data integrity, a migration, a cross-module change), a failed gate's diagnosis, a whole-branch review, the UX review, the security review, a review of a high-risk path | Writing the code: a build is never on opus |
+| opus | Intake, goal drafting, design written before a build (concurrency, data integrity, a migration, a cross-module change), a failed gate's diagnosis, an R2 review (its security and high-risk path reviews included) | Writing the code: a build is never on opus |
 
-Fable is for the orchestrator. A step that needs it is a step the plan has not split or specified yet; split it, or write
+Fable is for design decisions. A step that needs it is a step the plan has not split or specified yet; split it, or write
 the design down first.
 
 A step's `Model:` line may also name one of exactly five gemini models, as a whole token (`check-goal.py` refuses any other
@@ -48,13 +51,13 @@ gemini name or level, and `gemini-cli`):
 | --- | --- |
 | `gemini-pro-orchestrator-neon` | the orchestrator |
 | `gemini-4-neon-high`, `gemini-4-hydrogen-high` | builds, for simple tasks |
-| `gemini-4-neon-xhigh` | reviews |
+| `gemini-4-neon-xhigh` | non-R2 reviews |
 | `gemini-4-hydrogen-low` | probes |
 
 ## Reviewers and escalation
 
-- A reviewer runs on at least the implementer's model, and on opus for a high-risk path (auth, data, money, migrations,
-  concurrency) and for the UX review.
+- A reviewer runs on at least the implementer's model, and on opus for R2, a high-risk path (auth, data, money,
+  migrations, concurrency) included.
 - A build step whose review fails twice, or whose gate still fails after one fix, goes back to its design (written on opus),
   then is rebuilt on sonnet, never up to opus, recorded as a `Ruling:` with its cost. A haiku step that fails moves to sonnet.
 - A step the plan put on a larger model than it needed is a finding in the plan's review; the next plan sizes it down.

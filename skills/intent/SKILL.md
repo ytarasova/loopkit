@@ -18,7 +18,8 @@ github.com/switch-dimension/molten-os-core).
 
 ## What the interview is
 
-A design tree: every answer opens the questions that depend on it. The
+The session that takes the owner's ask (L1) interviews only on unclear points: what the first message and a lookup
+already answer is written down, not asked. A design tree: every answer opens the questions that depend on it. The
 **frontier** is every question that can be asked now without guessing at an
 answer not yet heard. Ask one question at a time, the most blocking first, in
 plain words with your recommended answer, then wait. Recompute the frontier
@@ -93,7 +94,7 @@ Offer, do not assume:
 
 | Mistake | Instead |
 | --- | --- |
-| Writing the document from the first message | The first question first, even for a clear ask. A document with questions inside it is a draft |
+| Interviewing on what is already clear | Ask only the unclear points; a clear ask gets the draft to correct. A document with questions inside it is a draft |
 | Asking the whole frontier at once | One question at a time, most blocking first, with a recommendation |
 | Leaving scope implicit | Write what is out of scope, and every assumption, for the originator to confirm |
 | Asking for a fact | Look it up, state it, ask only for the decision |
