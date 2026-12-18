@@ -2,6 +2,24 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.81
+
+New `token-spend.py` reports Claude token spend per task class (human, wake, notification, other, subagent) and per merged PR from Claude Code session transcripts.
+
+| Change | Where |
+| --- | --- |
+| `token-spend.py` reads the current repo's transcripts (or `--match`) of the last `--days` days, counts each API response once, groups assistant rows into tasks, prices them at list price (cache read 2.5% to 10% of input by model, cache write 1.25x or 2x) and prints tokens, dollars, median and p90 per task for each class, the `agy` calls, and `Claude $ per merged PR` (`--merged N`, else `gh pr list`). `--json` prints the same numbers for a page. | `skills/write-goal/scripts/token-spend.py` |
+
+Upgrading: nothing to change.
+
+## 0.14.80
+
+`progress.py` records each step's runner and model on its dispatch and finish lines.
+
+| Change | Where |
+| --- | --- |
+| `dispatch <plan>.<step>` accepts optional `--runner <name>` and `--model <id>` flags (each one token of letters, digits, `.`, `_` and `-`, may not start with `-`, refused otherwise) and appends `; runner <name>, model <id>` to the Log stamp; without flags the line is unchanged. `report finish <n> --step <plan>.<step>` reads runner and model from the step's latest dispatch stamp and appends them at the end of the finish line. | `skills/write-goal/scripts/progress.py`, `skills/write-goal/templates/progress.md`, `skills/write-goal/scripts/test_goal_kit.py` |
+
 ## 0.14.79
 
 Claude Code sessions can dispatch subagent work to the `agy` CLI (`gemini-pro-orchestrator-neon`, `gemini-4-neon-xhigh`, and `gemini-4-hydrogen-low`; no others) through `/loopkit:agy` while keeping orchestrators and L3 threads in Claude. `agy` is now the standard route for subagents, with permissions skipped (`--dangerously-skip-permissions`) and `--model` passed on every call (never `agy`'s default model).

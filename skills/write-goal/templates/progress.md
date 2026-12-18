@@ -9,8 +9,8 @@ every state change, then committed and pushed, and the tracking page above repub
 
 Times in this file come from the clock, never typed: `python3 <write-goal>/scripts/progress.py {{SLUG}} now "<text>"` rewrites
 this line, `log "<text>"` adds a Log line, `approve "<their words>"` records the owner's words on the master plan when they give them (the run does not wait for them), and
-`view` stamps the live view's update (when the repo has one), and `watch` stamps each watch pass. `dispatch <plan>.<step>` stamps the Log
-when a step is dispatched, and `report finish <n> --step <plan>.<step> "<text>"` then ends the finish line with the step's `level R<n>, target <t>m, actual <a>m`.
+`view` stamps the live view's update (when the repo has one), and `watch` stamps each watch pass. `dispatch <plan>.<step> [--runner <name>] [--model <id>]` stamps the Log
+when a step is dispatched, and `report finish <n> --step <plan>.<step> "<text>"` then ends the finish line with the step's `level R<n>, target <t>m, actual <a>m` (and its runner and model when stamped).
 
 ## Waiting on {{OWNER}}
 
