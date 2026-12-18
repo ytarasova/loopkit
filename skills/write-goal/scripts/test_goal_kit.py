@@ -1212,16 +1212,24 @@ def run_record_bad_token_test() -> None:
             ("dispatch", "1.1", "--model", "a;b"),
             ("dispatch", "1.1", "--runner", ""),
             ("dispatch", "1.1", "--model", "a\nb"),
+            ("dispatch", "1.1", "--model", "fast-model-1\n"),
             ("dispatch", "1.1", "--runner"),
             ("dispatch", "1.1", "--model"),
             ("dispatch", "1.1", "--runner", "--model", "gemini-4-neon-high"),
+            ("dispatch", "1.1", "--runner", "--help"),
+            ("dispatch", "1.1", "--model", "--runner", "agy"),
         )
         for args in bad_tokens:
             got = ran(*args)
             lines = got.stderr.strip().splitlines()
             assert got.returncode != 0 and len(lines) == 1 and args[2] in lines[0] and "one token" in lines[0] and open(pf).read() == before, \
                 (args, got.returncode, got.stderr)
-        for args in (("dispatch", "1.1", "--runner", "agy", "--runner", "claude"), ("dispatch", "1.1", "--other", "x"), ("dispatch", "1.1", "extra")):
+        for args in (
+            ("dispatch", "1.1", "--runner", "agy", "--runner", "claude"),
+            ("dispatch", "1.1", "--model", "fast-model-1", "--model", "strong-model-1.0"),
+            ("dispatch", "1.1", "--other", "x"),
+            ("dispatch", "1.1", "extra"),
+        ):
             got = ran(*args)
             lines = got.stderr.strip().splitlines()
             assert got.returncode != 0 and len(lines) == 1 and "Traceback" not in lines[0] and open(pf).read() == before, \

@@ -108,7 +108,7 @@ def dispatch_body(rest: list[str]) -> str:
         key = flag[2:]
         if key in meta:
             sys.exit(f"duplicate {flag} on dispatch")
-        if i + 1 >= len(rest) or rest[i + 1] in ("--runner", "--model"):
+        if i + 1 >= len(rest) or rest[i + 1].startswith("-"):
             sys.exit(f"{flag} needs one token of letters, digits, ., _ and -")
         val = rest[i + 1]
         if not TOKEN.fullmatch(val):
