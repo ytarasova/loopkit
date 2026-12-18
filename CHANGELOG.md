@@ -2,6 +2,14 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.122
+
+The constitution names who may push to main directly (owner, 2026-12-18: "direct pushes are only for chief of agents with my permission!", after engineers' direct pushes cancelled main's publishing runs in ark).
+
+| Change | Where |
+| --- | --- |
+| §VII.1 carries a per-repo line saying who may push to main directly; every other session lands through a PR | `skills/adopt/CONSTITUTION.md` |
+
 ## 0.14.121
 
 The constitution says what a proper test is (owner, 2026-12-18: "I don't need tests like this! it is a waste of time and resources!", "remove all unit tests that do not cover core business logic", "make sure loopkit captures that tests should be... well proper tests").
