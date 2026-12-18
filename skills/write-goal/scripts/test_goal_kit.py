@@ -1246,6 +1246,24 @@ def run_record_latest_dispatch_test() -> None:
             "- 2026-01-01 10:30 UTC: dispatched Plan 1 step 1\n"
         )
         assert prog.level_note(m, plain_second, "1.1", "2026-01-01 10:40") == "level R1, target 45m, actual 10m"
+        # non-dispatch tails or notes after the step are ignored: earlier real dispatch time and metadata remain
+        for tail in (" (retry)", "; retry note", "; checked, still running", "; switched, model changed", "; model fast-model-1, extra"):
+            stamped_then_note = (
+                "## Log\n\n"
+                "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; runner agy, model strong-model-1.0\n"
+                f"- 2026-01-01 10:30 UTC: dispatched Plan 1 step 1{tail}\n"
+            )
+            assert prog.level_note(m, stamped_then_note, "1.1", "2026-01-01 10:40") == \
+                "level R1, target 45m, actual 40m, runner agy, model strong-model-1.0", tail
+            plain_then_note = (
+                "## Log\n\n"
+                "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1\n"
+                f"- 2026-01-01 10:30 UTC: dispatched Plan 1 step 1{tail}\n"
+            )
+            assert prog.level_note(m, plain_then_note, "1.1", "2026-01-01 10:40") == \
+                "level R1, target 45m, actual 40m", tail
+            assert prog.level_note(m, f"- 2026-01-01 10:30 UTC: dispatched Plan 1 step 1{tail}\n", "1.1", "2026-01-01 10:40") \
+                .endswith("(no dispatch stamp)"), tail
         check()
         ran = lambda *a: run("progress.py", "t", "2026-01-01", *a, cwd=repo)
         pf = f"{repo}/docs/plans/2026-01-01-t-progress.md"

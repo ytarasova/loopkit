@@ -124,17 +124,13 @@ def level_note(master: str, prog: str, step: str, at: str) -> str:
     for step `<plan>.<step>`: the risk line of the master plan (check-goal's parser) and the step's own dispatch stamp in the
     Log, up to `at`. No stamp is `actual unknown`, never a guess."""
     plan, _, num = step.partition(".")
+    tok = TOKEN.pattern
     stamps = re.findall(
-        rf"^- (\d{{4}}-\d\d-\d\d \d\d:\d\d) UTC: dispatched Plan {re.escape(plan)} step {re.escape(num)}(?:; ([^\n]+))?$",
+        rf"^- (\d{{4}}-\d\d-\d\d \d\d:\d\d) UTC: dispatched Plan {re.escape(plan)} step {re.escape(num)}(?:; (runner {tok}(?:, model {tok})?|model {tok}))?$",
         prog,
         re.M,
     )
-    extra = ""
-    if stamps and stamps[-1][1]:
-        meta = dict(re.findall(rf"(?:^|, )(runner|model) ({TOKEN.pattern})(?=, |$)", stamps[-1][1]))
-        tail = ", ".join(f"{k} {meta[k]}" for k in ("runner", "model") if k in meta)
-        if tail:
-            extra = f", {tail}"
+    extra = f", {stamps[-1][1]}" if stamps and stamps[-1][1] else ""
     risk = importlib.import_module("check-goal").step_risk(master, plan, num)
     level = risk.group(1) if risk and risk.group(1) in TARGETS else None
     if not level:
