@@ -10,6 +10,8 @@ it, then CONSTITUTION.md and CLAUDE.md.
 
 - Model: this session is an L3 on Sonnet, started with `--model sonnet`, never the default model. Opus is only for design
   decisions and R2 review, by subagent.
+- Progress: your L2 (or L1 where the repo has none) starts you with `ade new --progress <your progress file>` (needs an
+  ade version that has the flag). Tick each step as soon as it is done and keep the Tracking ETA line current.
 - The tracking page: before your first push, publish it (claude-artifacts, private to the owner) and write
   `Tracking: <link> ETA: <YYYY-MM-DD HH:MM> <zone>` at the top of the progress file, the ETA in the owner's local time
   (`date +%Z`). Republish it at every push of that file, the ETA restated from measured durations.

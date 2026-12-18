@@ -121,6 +121,8 @@ start at once, on the project's L2, or from you where it has none.
 8. Start every agent session through the host's launcher, whose agent command the owner sets to run without permission
    prompts, on an explicit model: `--model sonnet` for an L2 or L3, `--model opus` for an L1 restart, never the default
    model (with ade: `ade new <branch> "<brief>" -a "${ADE_AGENT:-claude} --model sonnet"`). Never start one another way.
+   A goal session you start (a repo with no L2) also gets `ade new --progress <its progress file>` (needs an ade version
+   that has the flag); the L3 ticks each step as soon as it is done and keeps the Tracking ETA current.
 
 ## Shipping
 

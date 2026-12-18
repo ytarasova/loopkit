@@ -100,7 +100,9 @@ done, the worktree is yours to remove (job 6).
 3. Each new piece of work runs as a loopkit goal. L1 does its intake and drafting (supervise, Intake and goal
    creation), scaffolded with `new-goal.py --level L3 --parent <your session name>`; you start it in its own worktree
    session as write-goal step 7 says, on an explicit model: `--model sonnet` for an L2 or L3 (`--model opus` is L1's),
-   never the default model (with ade: `ade new <branch> "<brief>" -a "${ADE_AGENT:-claude} --model sonnet"`). A new worktree may stop at the agent's folder-trust prompt: that is the owner's to answer; tell L1. Start
+   never the default model (with ade: `ade new <branch> "<brief>" -a "${ADE_AGENT:-claude} --model sonnet"`). Start each
+   goal session with `ade new --progress <its progress file>` too (needs an ade version that has the flag); the L3 ticks
+   each step as soon as it is done and keeps the Tracking ETA current. A new worktree may stop at the agent's folder-trust prompt: that is the owner's to answer; tell L1. Start
    every session through the host's launcher (with ade: `ade new`), whose agent command runs without permission
    prompts; never start one another way. Every subagent prompt carries the rule: files are read and changed with the
    Read, Edit and Write tools only, never `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files
