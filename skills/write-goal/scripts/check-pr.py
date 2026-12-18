@@ -78,6 +78,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
 
 import config
 
@@ -667,15 +668,19 @@ PR_URL = re.compile(r"^https?://[^/]+/([^/]+)/([^/]+)/pull/(\d+)(?:[/?#].*)?$")
 MAX_PR_FILES = 3000
 
 
-def pr_files(url: str) -> tuple[list[str], list[str]]:
+def pr_files(url: str, expected: int | None = None) -> tuple[list[str], list[str]]:
     """Every changed file of a PR via `gh api --paginate`; never returns a truncated list without failing."""
     m = PR_URL.fullmatch(url or "")
-    if not m:
+    try:
+        host = urllib.parse.urlsplit(url or "").hostname or ""
+    except ValueError:
+        host = ""
+    if not m or not host or host.startswith("-"):
         return [], [f"cannot list PR files: unexpected PR url {url!r}"]
     owner, repo, number = m.groups()
     try:
         r = subprocess.run(
-            ["gh", "api", f"repos/{owner}/{repo}/pulls/{number}/files?per_page=100", "--paginate"],
+            ["gh", "api", f"repos/{owner}/{repo}/pulls/{number}/files?per_page=100", "--hostname", host, "--paginate"],
             capture_output=True,
             text=True,
         )
@@ -702,8 +707,11 @@ def pr_files(url: str) -> tuple[list[str], list[str]]:
         pages += 1
     if not pages:
         return [], ["cannot list PR files: empty response from gh api"]
-    if len(paths) >= MAX_PR_FILES:
-        return paths, [f"PR changed file list is incomplete: GitHub returns at most {MAX_PR_FILES} files (got {len(paths)})"]
+    count = expected if isinstance(expected, int) and not isinstance(expected, bool) and expected >= 0 else None
+    if count is not None and len(paths) < count:
+        return [], [f"PR changed file list is incomplete: expected {count} files, got {len(paths)}"]
+    if len(paths) >= MAX_PR_FILES and count is None:
+        return [], [f"PR changed file list is incomplete: GitHub returns at most {MAX_PR_FILES} files (got {len(paths)})"]
     return paths, []
 
 
@@ -739,7 +747,7 @@ def main() -> None:
             sys.exit("--ready needs a PR number or URL: a file has no conflicts or reviews")
         body, files = open(arg).read(), []
     elif re.fullmatch(r"\d+|https://\S+/pull/\d+", arg):
-        fields = "body,headRefOid,number,baseRefName,url" + (",mergeable,reviewDecision,reviews" if want_ready else "")
+        fields = "body,headRefOid,number,baseRefName,url,changedFiles" + (",mergeable,reviewDecision,reviews" if want_ready else "")
         try:
             r = subprocess.run(["gh", "pr", "view", arg, "--json", fields], capture_output=True, text=True)
         except FileNotFoundError:
@@ -749,7 +757,7 @@ def main() -> None:
         pr = json.loads(r.stdout)
         body = pr["body"] or ""
         head = pr["headRefOid"]
-        files, file_fails = pr_files(pr.get("url") or "")
+        files, file_fails = pr_files(pr.get("url") or "", pr.get("changedFiles"))
     else:
         sys.exit(f"no such file, and not a PR number or URL: {args[0]}")
     # A step's evidence file is a piece of a deliverable; a PR, a body file and the goal's whole are deliverables.

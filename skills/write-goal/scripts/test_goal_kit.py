@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(os.path.dirname(HERE), "templates")
@@ -120,15 +121,20 @@ def check_goal_happy_test() -> None:
         assert r.returncode == 0 and r.stdout.strip().endswith("ok"), (r.stdout, r.stderr)
 
 
+_UNSET = object()
+
+
 def _run_pr(
     tmp: str,
     arg: str,
     files: list[str],
     body: str | None = None,
     surfaces: dict[str, list[str]] | None = None,
-    url: str = "https://github.com/o/r/pull/7",
+    url: str | None = "https://github.com/o/r/pull/7",
     number: int = 7,
     api_fail: str = "",
+    api_stdout: str | None = None,
+    changed_files: int | None | object = _UNSET,
 ) -> subprocess.CompletedProcess:
     repo = _adopted_repo(tmp)
     if surfaces is not None:
@@ -139,25 +145,42 @@ def _run_pr(
         with open(cfg_path, "w") as f:
             json.dump(cfg, f)
     pr_body = (body or GOOD_PR).replace("## Assurance\n\n", "## Assurance\n\nRan on abcdef1.\n\n", 1)
-    m = re.fullmatch(r"https?://[^/]+/([^/]+)/([^/]+)/pull/(\d+)(?:/.*)?", url)
-    assert m, f"bad test url: {url}"
-    owner, rname, num = m.groups()
+    pr_data: dict = {
+        "body": pr_body,
+        "headRefOid": "abcdef1234567",
+        "number": number,
+        "baseRefName": "main",
+    }
+    if url is not None:
+        pr_data["url"] = url
+    if changed_files is _UNSET:
+        pr_data["changedFiles"] = len(files)
+    elif changed_files is not None:
+        pr_data["changedFiles"] = changed_files
+    m = re.fullmatch(r"https?://[^/]+/([^/]+)/([^/]+)/pull/(\d+)(?:/.*)?", url or "")
+    try:
+        host = urllib.parse.urlsplit(url or "").hostname or ""
+    except ValueError:
+        host = ""
+    if m and host and not host.startswith("-"):
+        owner, rname, num = m.groups()
+        expected_endpoint = f"repos/{owner}/{rname}/pulls/{num}/files"
+        expected_host = host
+    else:
+        expected_endpoint = ""
+        expected_host = ""
     bin_dir = f"{tmp}/bin"
     os.makedirs(bin_dir, exist_ok=True)
     with open(f"{bin_dir}/gh.json", "w") as f:
         json.dump(
             {
-                "pr": {
-                    "body": pr_body,
-                    "files": [{"path": p} for p in files[:100]],
-                    "headRefOid": "abcdef1234567",
-                    "number": number,
-                    "baseRefName": "main",
-                    "url": url,
-                },
+                "pr": pr_data,
                 "files": files,
-                "expected_endpoint": f"repos/{owner}/{rname}/pulls/{num}/files",
+                "expected_pr_arg": arg,
+                "expected_endpoint": expected_endpoint,
+                "expected_host": expected_host,
                 "api_fail": api_fail,
+                "api_stdout": api_stdout,
             },
             f,
         )
@@ -168,22 +191,47 @@ def _run_pr(
             "    cfg = json.load(f)\n"
             "args = sys.argv[1:]\n"
             "if args[:2] == ['pr', 'view']:\n"
-            "    print(json.dumps(cfg['pr']))\n"
+            "    if len(args) != 5 or args[2] != cfg['expected_pr_arg'] or args[3] != '--json':\n"
+            "        print(f'unexpected gh pr view call: {args}', file=sys.stderr)\n"
+            "        sys.exit(2)\n"
+            "    fields = [k for k in args[4].split(',') if k]\n"
+            "    print(json.dumps({k: cfg['pr'][k] for k in fields if k in cfg['pr']}))\n"
             "elif args[:1] == ['api']:\n"
-            "    endpoint = args[1].split('?', 1)[0] if len(args) > 1 else ''\n"
-            "    if endpoint != cfg['expected_endpoint'] or '--paginate' not in args:\n"
+            "    pos, host, paginate = [], '', False\n"
+            "    i = 1\n"
+            "    while i < len(args):\n"
+            "        if args[i] == '--hostname' and i + 1 < len(args):\n"
+            "            host = args[i + 1]\n"
+            "            i += 2\n"
+            "        elif args[i] == '--paginate':\n"
+            "            paginate = True\n"
+            "            i += 1\n"
+            "        else:\n"
+            "            pos.append(args[i])\n"
+            "            i += 1\n"
+            "    endpoint = pos[0].split('?', 1)[0] if len(pos) == 1 else ''\n"
+            "    if (\n"
+            "        not cfg['expected_endpoint']\n"
+            "        or not cfg['expected_host']\n"
+            "        or endpoint != cfg['expected_endpoint']\n"
+            "        or not paginate\n"
+            "        or host != cfg['expected_host']\n"
+            "    ):\n"
             "        print(f'unexpected gh api call: {args}', file=sys.stderr)\n"
             "        sys.exit(2)\n"
             "    if cfg['api_fail']:\n"
             "        print(json.dumps([{'filename': p} for p in cfg['files'][:1]]))\n"
             "        print(cfg['api_fail'], file=sys.stderr)\n"
             "        sys.exit(1)\n"
+            "    if cfg['api_stdout'] is not None:\n"
+            "        sys.stdout.write(cfg['api_stdout'])\n"
+            "        sys.exit(0)\n"
             "    files = cfg['files']\n"
             "    if not files:\n"
             "        print('[]')\n"
             "    else:\n"
-            "        for i in range(0, len(files), 100):\n"
-            "            sys.stdout.write(json.dumps([{'filename': p} for p in files[i:i + 100]]))\n"
+            "        for j in range(0, len(files), 100):\n"
+            "            sys.stdout.write(json.dumps([{'filename': p} for p in files[j:j + 100]]))\n"
             "else:\n"
             "    print(f'unexpected gh call: {args}', file=sys.stderr)\n"
             "    sys.exit(2)\n"
@@ -249,11 +297,176 @@ def check_pr_api_failure_test() -> None:
 
 
 def check_pr_3000_files_incomplete_test() -> None:
-    """At GitHub's 3000-file cap, check-pr.py fails and reports the list is incomplete."""
+    """At GitHub's 3000-file cap, check-pr.py returns [] and fails when changedFiles is absent or larger."""
+    files = ["web/page.tsx"] + [f"src/f{i}.py" for i in range(2999)]
+    for changed in (None, 3001):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = _run_pr(tmp, "7", files, surfaces={"ui": ["^web/"]}, changed_files=changed)
+            assert (
+                r.returncode == 1
+                and "incomplete" in r.stdout
+                and "3000" in r.stdout
+                and "ok" not in r.stdout.splitlines()
+                and "changes ui files" not in r.stdout
+            ), (changed, r.stdout, r.stderr)
+
+
+def check_pr_enterprise_host_test() -> None:
+    """An enterprise PR URL queries gh api on its own --hostname."""
+    with tempfile.TemporaryDirectory() as tmp:
+        url = "https://git.example.com/other/repo/pull/42"
+        r = _run_pr(tmp, url, ["src/a.py"], url=url, number=42)
+        assert r.returncode == 0 and r.stdout.strip() == "ok", (r.stdout, r.stderr)
+
+
+def check_pr_bad_hostname_test() -> None:
+    """A PR URL whose hostname starts with '-' or is empty is refused."""
+    for bad_url in ("https://-bad.example.com/o/r/pull/7", "https://:443/o/r/pull/7"):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = _run_pr(tmp, "7", ["src/a.py"], url=bad_url)
+            assert (
+                r.returncode == 1
+                and "cannot list PR files: unexpected PR url" in r.stdout
+                and "ok" not in r.stdout.splitlines()
+            ), (bad_url, r.stdout, r.stderr)
+
+
+def check_pr_unexpected_url_test() -> None:
+    """An unexpected PR url fails check-pr.py without an ok line."""
+    with tempfile.TemporaryDirectory() as tmp:
+        r = _run_pr(tmp, "7", ["src/a.py"], url="https://github.com/o/r/issues/7")
+        assert (
+            r.returncode == 1
+            and "unexpected PR url" in r.stdout
+            and "ok" not in r.stdout.splitlines()
+        ), (r.stdout, r.stderr)
+
+
+def check_pr_missing_url_test() -> None:
+    """A missing url field in gh pr view fails check-pr.py without an ok line."""
+    with tempfile.TemporaryDirectory() as tmp:
+        r = _run_pr(tmp, "7", ["src/a.py"], url=None)
+        assert (
+            r.returncode == 1
+            and "unexpected PR url" in r.stdout
+            and "ok" not in r.stdout.splitlines()
+        ), (r.stdout, r.stderr)
+
+
+def check_pr_invalid_json_test() -> None:
+    """Invalid JSON from gh api fails check-pr.py without an ok line."""
+    with tempfile.TemporaryDirectory() as tmp:
+        r = _run_pr(tmp, "7", ["src/a.py"], api_stdout='[{"filename": "a.py"')
+        assert (
+            r.returncode == 1
+            and "invalid JSON" in r.stdout
+            and "ok" not in r.stdout.splitlines()
+        ), (r.stdout, r.stderr)
+
+
+def check_pr_truncated_second_page_test() -> None:
+    """A good first page followed by a cut second page returns [] and fails."""
+    with tempfile.TemporaryDirectory() as tmp:
+        r = _run_pr(
+            tmp,
+            "7",
+            ["web/page.tsx"],
+            surfaces={"ui": ["^web/"]},
+            api_stdout='[{"filename": "web/page.tsx"}][{"filename": "b.p',
+        )
+        assert (
+            r.returncode == 1
+            and "invalid JSON" in r.stdout
+            and "ok" not in r.stdout.splitlines()
+            and "changes ui files" not in r.stdout
+        ), (r.stdout, r.stderr)
+
+
+def check_pr_non_list_page_test() -> None:
+    """A non-list JSON page from gh api fails check-pr.py without an ok line."""
+    with tempfile.TemporaryDirectory() as tmp:
+        r = _run_pr(tmp, "7", ["src/a.py"], api_stdout='{"filename": "a.py"}')
+        assert (
+            r.returncode == 1
+            and "unexpected JSON" in r.stdout
+            and "ok" not in r.stdout.splitlines()
+        ), (r.stdout, r.stderr)
+
+
+def check_pr_bad_item_filename_test() -> None:
+    """An item without a string filename fails check-pr.py without an ok line."""
+    with tempfile.TemporaryDirectory() as tmp:
+        r = _run_pr(tmp, "7", ["src/a.py"], api_stdout='[{"filename": 123}]')
+        assert (
+            r.returncode == 1
+            and "unexpected item" in r.stdout
+            and "ok" not in r.stdout.splitlines()
+        ), (r.stdout, r.stderr)
+
+
+def check_pr_empty_api_output_test() -> None:
+    """Empty stdout from gh api fails check-pr.py without an ok line."""
+    with tempfile.TemporaryDirectory() as tmp:
+        r = _run_pr(tmp, "7", ["src/a.py"], api_stdout="")
+        assert (
+            r.returncode == 1
+            and "empty response" in r.stdout
+            and "ok" not in r.stdout.splitlines()
+        ), (r.stdout, r.stderr)
+
+
+def check_pr_3000_files_exact_test() -> None:
+    """A PR with exactly 3000 files passes when changedFiles is 3000."""
     with tempfile.TemporaryDirectory() as tmp:
         files = [f"src/f{i}.py" for i in range(3000)]
-        r = _run_pr(tmp, "7", files)
-        assert r.returncode == 1 and "incomplete" in r.stdout and "3000" in r.stdout, (r.stdout, r.stderr)
+        r = _run_pr(tmp, "7", files, changed_files=3000)
+        assert r.returncode == 0 and r.stdout.strip() == "ok", (r.stdout, r.stderr)
+
+
+def check_pr_fewer_files_than_changed_files_test() -> None:
+    """Fewer paths than changedFiles fails with [] and no ok line."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = ["web/page.tsx"] + [f"src/f{i}.py" for i in range(4)]
+        r = _run_pr(tmp, "7", files, surfaces={"ui": ["^web/"]}, changed_files=10)
+        assert (
+            r.returncode == 1
+            and "incomplete" in r.stdout
+            and "ok" not in r.stdout.splitlines()
+            and "changes ui files" not in r.stdout
+        ), (r.stdout, r.stderr)
+
+
+def check_pr_renamed_file_test() -> None:
+    """A renamed file uses its new filename for user guide and surface checks."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = ["src/a.py", "docs/guide.md"]
+        body = GOOD_PR.replace(
+            "https://docs.example.com/reports, new section \"Export a report\".",
+            "docs/guide.md, new section \"Export a report\".",
+        )
+        payload = json.dumps(
+            [
+                {"filename": "src/a.py"},
+                {"filename": "docs/guide.md", "previous_filename": "web/old.tsx", "status": "renamed"},
+            ]
+        )
+        r = _run_pr(
+            tmp,
+            "7",
+            files,
+            body=body,
+            surfaces={"ui": ["^web/"]},
+            api_stdout=payload,
+            changed_files=2,
+        )
+        assert r.returncode == 0 and r.stdout.strip() == "ok", (r.stdout, r.stderr)
+
+
+def check_pr_empty_files_test() -> None:
+    """An empty PR ([] from gh api and changedFiles=0) passes."""
+    with tempfile.TemporaryDirectory() as tmp:
+        r = _run_pr(tmp, "7", [], changed_files=0)
+        assert r.returncode == 0 and r.stdout.strip() == "ok", (r.stdout, r.stderr)
 
 
 TESTS = (
@@ -264,6 +477,19 @@ TESTS = (
     check_pr_surface_past_100_files_test,
     check_pr_api_failure_test,
     check_pr_3000_files_incomplete_test,
+    check_pr_enterprise_host_test,
+    check_pr_bad_hostname_test,
+    check_pr_unexpected_url_test,
+    check_pr_missing_url_test,
+    check_pr_invalid_json_test,
+    check_pr_truncated_second_page_test,
+    check_pr_non_list_page_test,
+    check_pr_bad_item_filename_test,
+    check_pr_empty_api_output_test,
+    check_pr_3000_files_exact_test,
+    check_pr_fewer_files_than_changed_files_test,
+    check_pr_renamed_file_test,
+    check_pr_empty_files_test,
 )
 
 
