@@ -2,6 +2,18 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.102
+
+Remove CI check waits and gates from merging and releasing (CI workflows run as information only).
+
+| Change | Where |
+| --- | --- |
+| Drop 15-minute PR and main check waits in release.py | `scripts/release.py` |
+| Publish releases directly after version commit without awaiting checks job | `.github/workflows/release.yml` |
+| Replace CI merge gates with local verification (CI informational only) | `skills/adopt/CONSTITUTION.md` |
+
+Upgrading: no manual action needed. Merging and releasing no longer wait on CI checks; workflows continue to run for information only.
+
 ## 0.14.101
 
 Allow `epic` (`L3`) sessions to edit code in their own linked git worktree, accept `chief`/`lead`/`epic`/`worker` alongside `L0`..`L3` (`chief` -> `L0`), validate `max_epics` with `max_l3` fallback, require `Built by:` and lead review in `check-pr.py`, and drop subagent evidence rules.
