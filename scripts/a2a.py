@@ -16,6 +16,7 @@ import shutil
 import signal
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import threading
@@ -787,54 +788,127 @@ MAX_PEER_REPLY = 65536
 MARK_EXIT = {"above": 0, "not_above": 3, "unknown": 4}
 
 
+MAX_TEXT_BYTES = 1 << 20
+_CHDIR_LOCK = threading.Lock()  # fchdir is process-wide: one connect at a time
+
+
 def _cell(value: Any) -> str:
-    """One printable table cell from a daemon field (None -> '-', control characters dropped, 80 chars max)."""
-    if value is None or value == "":
+    """One printable table cell from a daemon field.
+
+    Only str/int scalars print (anything else, None and '' -> '-'); non-printable characters are dropped,
+    80 chars max, and a value holding a space or quote is JSON-quoted so it cannot fake extra key=value fields.
+    """
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
         return "-"
-    return "".join(ch for ch in str(value) if ch.isprintable())[:80] or "-"
+    text = "".join(ch for ch in str(value) if ch.isprintable())[:80]
+    if not text:
+        return "-"
+    return json.dumps(text, ensure_ascii=False) if " " in text or '"' in text else text
 
 
-def _peer_call(home: Path, request: dict[str, Any]) -> dict[str, Any]:
-    """Send one JSON-line request on <home>/peer.sock and return the parsed reply; any failure is a ClientError."""
-    path = home / PEER_SOCKET_NAME
+def _peer_uid(sock: socket.socket) -> int:
+    """UID of the process on the other end of a connected unix socket; ClientError where it cannot be read."""
     try:
-        st = os.lstat(path)
-    except FileNotFoundError as exc:
-        raise ClientError(f"daemon not running: start it with {REPO_ROOT / 'scripts' / 'a2a.py'} serve") from exc
-    except OSError as exc:
-        raise ClientError(f"cannot stat peer socket: {exc.strerror or exc}") from exc
-    if not stat.S_ISSOCK(st.st_mode):
-        raise ClientError("peer socket path is not a socket")
-    if st.st_uid != os.getuid():
-        raise ClientError("peer socket has unexpected owner")
-    if st.st_mode & 0o077:
-        raise ClientError("peer socket is group or world accessible")
+        if sys.platform == "darwin":
+            raw = sock.getsockopt(0, 1, 76)  # SOL_LOCAL, LOCAL_PEERCRED, sizeof(struct xucred)
+            return int(struct.unpack_from("=II", raw)[1])  # cr_version, cr_uid
+        raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        return int(struct.unpack("3i", raw)[1])  # pid, uid, gid
+    except (OSError, AttributeError, struct.error) as exc:
+        raise ClientError("cannot read the peer socket's credentials") from exc
+
+
+def _no_json_constant(name: str) -> Any:
+    raise ValueError(f"bad JSON constant {name}")
+
+
+def _peer_raw(home: Path, request: dict[str, Any]) -> Any:
+    """Send one JSON-line request to the daemon on <home>/peer.sock; return the parsed reply of any shape.
+
+    The home directory is pinned by fd (no symlink, ours, mode 0700), the socket checked relative to it
+    (ours, mode 0600), and the connected peer must run as us. Any failure is a ClientError.
+    """
+    not_running = f"daemon not running: start it with {REPO_ROOT / 'scripts' / 'a2a.py'} serve"
     deadline = time.monotonic() + PEER_TIMEOUT
+
+    def remaining() -> float:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("timed out")
+        return left
+
     buf = b""
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-            sock.settimeout(PEER_TIMEOUT)
-            sock.connect(str(path))
-            sock.sendall(json.dumps(request, separators=(",", ":")).encode("utf-8") + b"\n")
-            while b"\n" not in buf and len(buf) <= MAX_PEER_REPLY:
-                sock.settimeout(max(deadline - time.monotonic(), 0.001))
-                chunk = sock.recv(4096)
-                if not chunk:
-                    break
-                buf += chunk
-    except OSError as exc:  # includes socket.timeout
-        raise ClientError(f"peer socket error: {exc.strerror or exc}") from exc
+        try:
+            dir_fd = os.open(home, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except FileNotFoundError as exc:
+            raise ClientError(not_running) from exc
+        try:
+            hst = os.fstat(dir_fd)
+            if not stat.S_ISDIR(hst.st_mode) or hst.st_uid != os.geteuid() or stat.S_IMODE(hst.st_mode) != 0o700:
+                raise ClientError("home is not a private directory (owner only, mode 0700)")
+            try:
+                st = os.lstat(PEER_SOCKET_NAME, dir_fd=dir_fd)
+            except FileNotFoundError as exc:
+                raise ClientError(not_running) from exc
+            if not stat.S_ISSOCK(st.st_mode):
+                raise ClientError("peer socket path is not a socket")
+            if st.st_uid != os.geteuid():
+                raise ClientError("peer socket has unexpected owner")
+            if stat.S_IMODE(st.st_mode) != 0o600:
+                raise ClientError("peer socket is not mode 0600 (owner only)")
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+                sock.settimeout(remaining())
+                with _CHDIR_LOCK:  # connect to the bare name inside the pinned dir: no path swap, no length limit
+                    old_cwd = os.open(".", os.O_RDONLY | os.O_DIRECTORY)
+                    try:
+                        os.fchdir(dir_fd)
+                        sock.connect(PEER_SOCKET_NAME)
+                    finally:
+                        try:
+                            os.fchdir(old_cwd)
+                        finally:
+                            os.close(old_cwd)
+                if _peer_uid(sock) != os.geteuid():
+                    raise ClientError("peer socket is served by a process that is not ours")
+                sock.settimeout(remaining())
+                sock.sendall(json.dumps(request, separators=(",", ":")).encode("utf-8") + b"\n")
+                while b"\n" not in buf and len(buf) <= MAX_PEER_REPLY:
+                    sock.settimeout(remaining())
+                    chunk = sock.recv(4096)
+                    if not chunk:
+                        break
+                    buf += chunk
+        finally:
+            os.close(dir_fd)
+    except (OSError, ValueError) as exc:  # OSError includes timeouts; ValueError is a NUL byte in the path
+        raise ClientError(f"peer socket error: {getattr(exc, 'strerror', None) or exc}") from exc
     line = buf.split(b"\n", 1)[0]
     if len(line) > MAX_PEER_REPLY:
         raise ClientError(f"peer reply exceeds {MAX_PEER_REPLY} bytes")
+    if b"\n" not in buf:
+        raise ClientError("peer reply is incomplete")
     try:
-        reply = json.loads(line.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as exc:
+        return json.loads(line.decode("utf-8"), parse_constant=_no_json_constant)
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise ClientError("peer reply is not valid JSON") from exc
-    if not isinstance(reply, dict):
+
+
+def _refusal(reply: Any) -> ClientError | None:
+    """ClientError for a well-formed {"ok": false} reply, else None."""
+    if isinstance(reply, dict) and reply.get("ok") is False:
+        return ClientError(f"daemon refused: {_cell(reply.get('reason'))}")
+    return None
+
+
+def _peer_call(home: Path, request: dict[str, Any]) -> dict[str, Any]:
+    """Like _peer_raw, but the reply must be a dict with ok exactly true."""
+    reply = _peer_raw(home, request)
+    refusal = _refusal(reply)
+    if refusal is not None:
+        raise refusal
+    if not isinstance(reply, dict) or reply.get("ok") is not True:
         raise ClientError("peer reply has an unexpected shape")
-    if reply.get("ok") is not True:
-        raise ClientError(f"daemon refused: {_cell(reply.get('reason'))}")
     return reply
 
 
@@ -851,10 +925,28 @@ def _text_digest(args: argparse.Namespace) -> str:
             raise ClientError("--sha256 must be 64 hex characters")
         return args.sha256.lower()
     try:
-        with open(args.text_file, "rb") as fh:
-            return hashlib.sha256(fh.read()).hexdigest()
+        # O_NONBLOCK: opening a FIFO must not wait for a writer; O_NOFOLLOW: no symlinks.
+        fd = os.open(args.text_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except (OSError, ValueError) as exc:
+        raise ClientError(f"cannot read text file: {getattr(exc, 'strerror', None) or exc}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ClientError("text file is not a regular file")
+        if st.st_size > MAX_TEXT_BYTES:
+            raise ClientError(f"text file exceeds {MAX_TEXT_BYTES} bytes")
+        digest = hashlib.sha256()
+        total = 0
+        while chunk := os.read(fd, 65536):
+            total += len(chunk)
+            if total > MAX_TEXT_BYTES:
+                raise ClientError(f"text file exceeds {MAX_TEXT_BYTES} bytes")
+            digest.update(chunk)
+        return digest.hexdigest()
     except OSError as exc:
         raise ClientError(f"cannot read text file: {exc.strerror or exc}") from exc
+    finally:
+        os.close(fd)
 
 
 def _cmd_sessions(args: argparse.Namespace) -> int:
@@ -879,32 +971,52 @@ def _cmd_register(args: argparse.Namespace) -> int:
 def _cmd_stamp(args: argparse.Namespace) -> int:
     digest = _text_digest(args)
     reply = _peer_call(resolve_home(args.home), {"action": "stamp", "to": args.to, "sha256": digest})
+    if reply.get("to") != args.to:
+        raise ClientError("peer reply does not match the stamp request")
     print(f"stamped to={_cell(reply.get('to'))} sha256={digest}")
     return 0
 
 
+def _sender_ok(sender: Any, pid: int) -> bool:
+    """True only for a sender card with a real name, an L0..L3 level and exactly the pid we asked about."""
+    if not isinstance(sender, dict):
+        return False
+    name, level, spid = sender.get("name"), sender.get("level"), sender.get("pid")
+    return (
+        isinstance(name, str)
+        and name != ""
+        and isinstance(level, str)
+        and re.fullmatch(r"L[0-3]", level) is not None
+        and type(spid) is int
+        and spid == pid
+    )
+
+
 def _cmd_verify(args: argparse.Namespace) -> int:
     digest = _text_digest(args)
-    reply = _peer_call(resolve_home(args.home), {"action": "verify", "sha256": digest, "sender_pid": args.sender_pid})
-    mark = reply.get("mark")
-    sender = reply.get("sender")
-    if mark not in MARK_EXIT or (mark != "unknown" and not isinstance(sender, dict)):
-        mark, sender = "unknown", None  # fail closed: an odd answer is never trusted
-    if isinstance(sender, dict):
-        print(f"mark {mark} sender={_cell(sender.get('name'))} level={_cell(sender.get('level'))}")
+    reply = _peer_raw(resolve_home(args.home), {"action": "verify", "sha256": digest, "sender_pid": args.sender_pid})
+    refusal = _refusal(reply)
+    if refusal is not None:
+        raise refusal
+    mark, sender = "unknown", None  # fail closed: any odd answer is never trusted
+    if isinstance(reply, dict) and reply.get("ok") is True:
+        got = reply.get("mark")
+        if isinstance(got, str) and got in MARK_EXIT:
+            if got == "unknown":
+                mark = got  # a supplied sender is never printed for unknown
+            elif _sender_ok(reply.get("sender"), args.sender_pid):
+                mark, sender = got, reply["sender"]
+    if sender is not None:
+        print(f"mark {mark} sender={_cell(sender['name'])} level={_cell(sender['level'])}")
     else:
         print(f"mark {mark}")
-    return MARK_EXIT[str(mark)]
+    return MARK_EXIT[mark]
 
 
 def _pid_int(raw: str) -> int:
-    try:
-        val = int(raw)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(f"invalid pid: {raw!r}") from exc
-    if val <= 0:
-        raise argparse.ArgumentTypeError(f"pid must be > 0, got {val}")
-    return val
+    if len(raw) > 10 or re.fullmatch(r"[1-9][0-9]*", raw) is None or int(raw) > 2**31 - 1:
+        raise argparse.ArgumentTypeError(f"invalid pid: {raw[:20]!r} (want 1..{2**31 - 1}, digits only)")
+    return int(raw)
 
 
 def _positive_float(raw: str) -> float:
