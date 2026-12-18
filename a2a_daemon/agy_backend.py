@@ -10,7 +10,9 @@ import os
 import re
 import shlex
 import signal
-from collections.abc import Mapping, Sequence
+import stat
+import subprocess
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -55,6 +57,13 @@ AGY_ENV_ALLOWLIST: tuple[str, ...] = (
     "XDG_STATE_HOME",
     "XDG_CACHE_HOME",
 )
+AGY_FORCED_ENV: dict[str, str] = {
+    "ZDOTDIR": "/var/empty",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_PAGER": "cat",
+    "GIT_TERMINAL_PROMPT": "0",
+}
 
 AUDIT_CMD_MAX_LEN = 200
 STDIO_STREAM_LIMIT = 4 * 1024 * 1024
@@ -63,10 +72,12 @@ ALLOWED_READ_TOOLS = frozenset({"read_file"})
 ALLOWED_EDIT_TOOLS = frozenset({"write_file", "edit_file"})
 ALLOWED_EXEC_TOOLS = frozenset({"run_command"})
 ALLOWED_READ_COMMANDS = frozenset({"ls", "pwd", "cat", "head", "wc", "grep", "rg", "git"})
-ALLOWED_GIT_SUBCOMMANDS = frozenset({"status", "diff", "log", "show"})
+ALLOWED_GIT_SUBCOMMANDS = frozenset({"status", "diff", "log"})
 
-SHELL_METACHARS = frozenset(";|&<>$`(){}*?[]\n\r\x00")
-FORBIDDEN_EDIT_DIRS = frozenset({".git", ".agents", ".claude", ".gemini"})
+SHELL_METACHARS = frozenset(";|&<>$`(){}*?[]^#\n\r\x00")
+FORBIDDEN_DIRS = frozenset({".git", ".agents", ".claude", ".gemini"})
+FORBIDDEN_EDIT_DIRS = FORBIDDEN_DIRS
+FORBIDDEN_EDIT_FILES = frozenset({".gitignore", ".rgignore"})
 
 SECRET_EXTENSIONS = frozenset(
     {
@@ -98,6 +109,8 @@ SECRET_BASENAMES = frozenset(
         ".pypirc",
         ".pgpass",
         ".htpasswd",
+        ".envrc",
+        ".git-credentials",
         "credentials.json",
         "secrets.json",
         "secrets.yaml",
@@ -130,7 +143,7 @@ CAT_LONG_FLAGS = frozenset(
 WC_SHORT_FLAGS = frozenset("lwcmL")
 WC_LONG_FLAGS = frozenset({"--lines", "--words", "--bytes", "--chars", "--max-line-length"})
 
-GREP_SHORT_FLAGS = frozenset("inHhlLcvwxFEoqsIr")
+GREP_SHORT_FLAGS = frozenset("inHhlLcvwxFEoqsI")
 GREP_LONG_FLAGS = frozenset(
     {
         "--ignore-case",
@@ -149,7 +162,6 @@ GREP_LONG_FLAGS = frozenset(
         "--quiet",
         "--silent",
         "--no-messages",
-        "--recursive",
         "--color",
     }
 )
@@ -173,7 +185,6 @@ RG_LONG_FLAGS = frozenset(
         "--fixed-strings",
         "--only-matching",
         "--quiet",
-        "--files",
         "--no-heading",
         "--heading",
         "--vimgrep",
@@ -266,8 +277,6 @@ GIT_LOG_FLAGS = frozenset(
         "--reverse",
         "--abbrev-commit",
         "--no-abbrev-commit",
-        "--patch",
-        "-p",
         "--no-patch",
         "-s",
         "--follow",
@@ -275,29 +284,6 @@ GIT_LOG_FLAGS = frozenset(
         "--no-color",
         "--no-ext-diff",
         "--no-textconv",
-    }
-)
-GIT_SHOW_FLAGS = frozenset(
-    {
-        "--stat",
-        "--numstat",
-        "--shortstat",
-        "--summary",
-        "--name-only",
-        "--name-status",
-        "--oneline",
-        "--no-patch",
-        "-s",
-        "-q",
-        "--quiet",
-        "--patch",
-        "-p",
-        "--color",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--abbrev-commit",
-        "--raw",
     }
 )
 GIT_COLOR_VALUES = frozenset({"always", "never", "auto"})
@@ -380,7 +366,9 @@ def validate_agy_command(command: Sequence[str]) -> tuple[str, ...]:
 def build_agy_env(base_env: Mapping[str, str] | None = None) -> dict[str, str]:
     """Build a short allowlisted environment for the agy ACP child process."""
     source = os.environ if base_env is None else base_env
-    return {key: source[key] for key in AGY_ENV_ALLOWLIST if key in source}
+    env = {key: source[key] for key in AGY_ENV_ALLOWLIST if key in source}
+    env.update(AGY_FORCED_ENV)
+    return env
 
 
 def worktree_name(cwd: str | Path) -> str:
@@ -462,23 +450,29 @@ def is_secret_path(raw_path: str, resolved_path: Path, daemon_home: Path) -> boo
     return any(_matches_secret_name(part) for part in (*raw_parts, *res_parts))
 
 
-def _targets_forbidden_edit_dir(raw_path: str, resolved_path: Path, root_cwd: Path) -> bool:
+def _targets_forbidden_dir(raw_path: str, resolved_path: Path, root_cwd: Path) -> bool:
     if _is_inside(resolved_path, root_cwd):
         rel_parts = resolved_path.relative_to(root_cwd).parts
-        if any(part.lower() in FORBIDDEN_EDIT_DIRS for part in rel_parts):
+        if any(part.lower() in FORBIDDEN_DIRS for part in rel_parts):
             return True
     raw_expanded = Path(os.path.expanduser(raw_path))
     if not raw_expanded.is_absolute():
-        return any(part.lower() in FORBIDDEN_EDIT_DIRS for part in raw_expanded.parts)
+        return any(part.lower() in FORBIDDEN_DIRS for part in raw_expanded.parts)
     try:
         raw_rel = raw_expanded.relative_to(root_cwd)
     except ValueError:
         return False
-    return any(part.lower() in FORBIDDEN_EDIT_DIRS for part in raw_rel.parts)
+    return any(part.lower() in FORBIDDEN_DIRS for part in raw_rel.parts)
+
+
+def _targets_forbidden_edit_file(raw_path: str, resolved_path: Path) -> bool:
+    raw_name = Path(os.path.expanduser(raw_path)).name.lower()
+    res_name = resolved_path.name.lower()
+    return raw_name in FORBIDDEN_EDIT_FILES or res_name in FORBIDDEN_EDIT_FILES
 
 
 def _check_read_path(raw_path: str, root_cwd: Path, daemon_home: Path) -> str | None:
-    if not raw_path or raw_path == "-" or raw_path.startswith("~") or "\x00" in raw_path:
+    if not raw_path or raw_path == "-" or raw_path.startswith(("~", "=")) or "\x00" in raw_path:
         return f"invalid path: {raw_path}"
     try:
         resolved = _resolve_path(raw_path, root_cwd)
@@ -488,6 +482,23 @@ def _check_read_path(raw_path: str, root_cwd: Path, daemon_home: Path) -> str | 
         return f"path outside cwd: {raw_path}"
     if is_secret_path(raw_path, resolved, daemon_home):
         return f"secret path refused: {raw_path}"
+    if _targets_forbidden_dir(raw_path, resolved, root_cwd):
+        return f"forbidden directory refused: {raw_path}"
+    return None
+
+
+def _check_search_file_path(raw_path: str, root_cwd: Path, daemon_home: Path, prog: str) -> str | None:
+    if err := _check_read_path(raw_path, root_cwd, daemon_home):
+        return err
+    if raw_path.endswith("/"):
+        return f"{prog} directory argument is refused: {raw_path}"
+    resolved = _resolve_path(raw_path, root_cwd)
+    try:
+        st = os.stat(resolved)
+    except OSError:
+        return f"{prog} target must be an existing regular file: {raw_path}"
+    if not stat.S_ISREG(st.st_mode):
+        return f"{prog} directory or non-file argument is refused: {raw_path}"
     return None
 
 
@@ -560,15 +571,12 @@ def _validate_search_args(
     long_flags: frozenset[str],
     *,
     allow_rg_extras: bool,
-) -> tuple[list[str], bool, str | None]:
+) -> tuple[list[str], str | None]:
     positionals: list[str] = []
     has_explicit_pattern = False
-    has_files_mode = False
     i = 0
     flags_active = True
     digit_value_flags = {"-m", "--max-count", "-A", "--after-context", "-B", "--before-context", "-C", "--context"}
-    if allow_rg_extras:
-        digit_value_flags.update({"-d", "--max-depth"})
     while i < len(args):
         arg = args[i]
         if flags_active and arg == "--":
@@ -578,7 +586,7 @@ def _validate_search_args(
         if flags_active and arg.startswith("-"):
             if arg in {"-e", "--regexp"}:
                 if i + 1 >= len(args):
-                    return [], False, f"missing pattern for {arg}"
+                    return [], f"missing pattern for {arg}"
                 has_explicit_pattern = True
                 i += 2
                 continue
@@ -592,13 +600,10 @@ def _validate_search_args(
                 continue
             if arg in digit_value_flags:
                 if i + 1 >= len(args) or not args[i + 1].isdigit():
-                    return [], False, f"disallowed {prog} flag: {arg}"
+                    return [], f"disallowed {prog} flag: {arg}"
                 i += 2
                 continue
             if any(arg.startswith(p) and arg[len(p) :].isdigit() for p in ("-m", "-A", "-B", "-C")):
-                i += 1
-                continue
-            if allow_rg_extras and arg.startswith("-d") and arg[2:].isdigit():
                 i += 1
                 continue
             if any(
@@ -607,44 +612,88 @@ def _validate_search_args(
             ):
                 i += 1
                 continue
-            if allow_rg_extras and arg.startswith("--max-depth=") and arg.split("=", 1)[1].isdigit():
-                i += 1
-                continue
             if allow_rg_extras and arg in {"-t", "--type", "-T", "--type-not"}:
                 if i + 1 >= len(args) or not re.fullmatch(r"[A-Za-z0-9_-]+", args[i + 1]):
-                    return [], False, f"disallowed rg type flag: {arg}"
+                    return [], f"disallowed rg type flag: {arg}"
                 i += 2
                 continue
             if allow_rg_extras and arg.startswith(("--type=", "--type-not=")):
                 val = arg.split("=", 1)[1]
                 if not re.fullmatch(r"[A-Za-z0-9_-]+", val):
-                    return [], False, f"disallowed rg type flag: {arg}"
+                    return [], f"disallowed rg type flag: {arg}"
                 i += 1
                 continue
             if allow_rg_extras and arg.startswith("--sort="):
                 if arg.split("=", 1)[1] not in {"path", "modified", "accessed", "created", "none"}:
-                    return [], False, f"disallowed rg sort flag: {arg}"
+                    return [], f"disallowed rg sort flag: {arg}"
                 i += 1
                 continue
             if arg.startswith("--color=") and arg.split("=", 1)[1] in GIT_COLOR_VALUES:
                 i += 1
                 continue
             if _check_short_cluster(arg, short_flags) or arg in long_flags:
-                if allow_rg_extras and arg == "--files":
-                    has_files_mode = True
                 i += 1
                 continue
-            return [], False, f"disallowed {prog} flag: {arg}"
+            return [], f"disallowed {prog} flag: {arg}"
         positionals.append(arg)
         i += 1
-    if not has_explicit_pattern and not has_files_mode:
+    if not has_explicit_pattern:
         if not positionals:
-            return [], False, f"{prog} requires a search pattern"
-        return positionals[1:], False, None
-    return positionals, has_files_mode, None
+            return [], f"{prog} requires a search pattern"
+        return positionals[1:], None
+    return positionals, None
 
 
-def _validate_git_read_args(args: Sequence[str], root_cwd: Path, daemon_home: Path) -> str | None:
+def _repo_has_tracked_secret(root_cwd: Path) -> bool:
+    git_env = {
+        "PATH": os.environ.get("PATH", ""),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_PAGER": "cat",
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+    try:
+        top = subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"],
+            cwd=str(root_cwd),
+            env=git_env,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+    if top.returncode != 0:
+        return "not a git repository" not in (top.stderr or "").lower()
+    repo_root = top.stdout.strip() or str(root_cwd)
+    try:
+        res = subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "ls-files", "-z"],
+            cwd=repo_root,
+            env=git_env,
+            capture_output=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+    if res.returncode != 0:
+        return True
+    for raw_entry in res.stdout.split(b"\x00"):
+        if not raw_entry:
+            continue
+        rel = raw_entry.decode("utf-8", errors="surrogateescape")
+        if any(_matches_secret_name(part) for part in Path(rel).parts if part not in {"/", "\\", ".", ".."}):
+            return True
+    return False
+
+
+def _validate_git_read_args(
+    args: Sequence[str],
+    root_cwd: Path,
+    daemon_home: Path,
+    *,
+    tracked_secret_checker: Callable[[], bool] | None = None,
+) -> str | None:
     idx = 0
     if idx < len(args) and args[idx] == "--no-pager":
         idx += 1
@@ -656,6 +705,8 @@ def _validate_git_read_args(args: Sequence[str], root_cwd: Path, daemon_home: Pa
     rest = args[idx + 1 :]
 
     positionals: list[str] = []
+    has_no_ext_diff = False
+    has_no_textconv = False
     i = 0
     flags_active = True
     while i < len(rest):
@@ -669,6 +720,10 @@ def _validate_git_read_args(args: Sequence[str], root_cwd: Path, daemon_home: Pa
                 ("-c", "-C", "--config-env=", "--output=")
             ):
                 return f"disallowed git flag: {arg}"
+            if arg == "--no-ext-diff":
+                has_no_ext_diff = True
+            elif arg == "--no-textconv":
+                has_no_textconv = True
             if sub == "status":
                 if (
                     arg in GIT_STATUS_FLAGS
@@ -719,37 +774,36 @@ def _validate_git_read_args(args: Sequence[str], root_cwd: Path, daemon_home: Pa
                     i += 1
                     continue
                 return f"disallowed git log flag: {arg}"
-            if sub == "show":
-                if arg in {"--pretty", "--format"}:
-                    if i + 1 >= len(rest):
-                        return f"missing value for {arg}"
-                    i += 2
-                    continue
-                if (
-                    arg in GIT_SHOW_FLAGS
-                    or arg.startswith(("--pretty=", "--format="))
-                    or (arg.startswith("--unified=") and arg.split("=", 1)[1].isdigit())
-                    or (arg.startswith("-U") and arg[2:].isdigit())
-                    or (arg.startswith("--color=") and arg.split("=", 1)[1] in GIT_COLOR_VALUES)
-                ):
-                    i += 1
-                    continue
-                return f"disallowed git show flag: {arg}"
         positionals.append(arg)
         i += 1
 
+    if sub in {"diff", "log"} and not (has_no_ext_diff and has_no_textconv):
+        return f"git {sub} requires --no-ext-diff and --no-textconv"
+
     for pos in positionals:
+        if ":" in pos:
+            return f"git colon path/revision syntax is refused: {pos}"
         if err := _check_read_path(pos, root_cwd, daemon_home):
             return err
-        if ":" in pos:
-            _, rhs = pos.split(":", 1)
-            if rhs:
-                if err := _check_read_path(rhs, root_cwd, daemon_home):
-                    return err
+
+    if sub == "diff":
+        has_secret = (
+            tracked_secret_checker()
+            if tracked_secret_checker is not None
+            else _repo_has_tracked_secret(root_cwd)
+        )
+        if has_secret:
+            return "git diff refused because repository tracks a secret-named file"
     return None
 
 
-def evaluate_command(command: str, cwd: Path, daemon_home: Path) -> tuple[bool, str]:
+def evaluate_command(
+    command: str,
+    cwd: Path,
+    daemon_home: Path,
+    *,
+    tracked_secret_checker: Callable[[], bool] | None = None,
+) -> tuple[bool, str]:
     """Allow only listed read-only commands with metachar-free args inside cwd."""
     if not isinstance(command, str) or not command.strip():
         return False, "empty command is refused"
@@ -761,6 +815,8 @@ def evaluate_command(command: str, cwd: Path, daemon_home: Path) -> tuple[bool, 
         return False, f"unparseable command: {exc}"
     if not words:
         return False, "empty command is refused"
+    if any(word.startswith("=") for word in words):
+        return False, "leading '=' in argument is refused"
 
     prog = words[0]
     if prog not in ALLOWED_READ_COMMANDS:
@@ -783,16 +839,28 @@ def evaluate_command(command: str, cwd: Path, daemon_home: Path) -> tuple[bool, 
     elif prog == "wc":
         paths, err = _validate_simple_read_args("wc", args, WC_SHORT_FLAGS, WC_LONG_FLAGS)
     elif prog == "grep":
-        paths, _, err = _validate_search_args("grep", args, GREP_SHORT_FLAGS, GREP_LONG_FLAGS, allow_rg_extras=False)
+        paths, err = _validate_search_args("grep", args, GREP_SHORT_FLAGS, GREP_LONG_FLAGS, allow_rg_extras=False)
     elif prog == "rg":
-        paths, _, err = _validate_search_args("rg", args, RG_SHORT_FLAGS, RG_LONG_FLAGS, allow_rg_extras=True)
+        paths, err = _validate_search_args("rg", args, RG_SHORT_FLAGS, RG_LONG_FLAGS, allow_rg_extras=True)
     else:
-        if err := _validate_git_read_args(args, root_cwd, daemon_home):
+        if err := _validate_git_read_args(
+            args,
+            root_cwd,
+            daemon_home,
+            tracked_secret_checker=tracked_secret_checker,
+        ):
             return False, err
         return True, "allowed"
 
     if err is not None:
         return False, err
+    if prog in {"grep", "rg"}:
+        if not paths:
+            return False, f"{prog} requires explicit file paths"
+        for p in paths:
+            if path_err := _check_search_file_path(p, root_cwd, daemon_home, prog):
+                return False, path_err
+        return True, "allowed"
     for p in paths:
         if path_err := _check_read_path(p, root_cwd, daemon_home):
             return False, path_err
@@ -830,6 +898,12 @@ class PermissionGuard:
         self._cwd = Path(os.path.realpath(cwd))
         self._home = Path(os.path.realpath(home))
         self._audit = audit
+        self._repo_has_tracked_secret_cache: bool | None = None
+
+    def _has_tracked_secret(self) -> bool:
+        if self._repo_has_tracked_secret_cache is None:
+            self._repo_has_tracked_secret_cache = _repo_has_tracked_secret(self._cwd)
+        return self._repo_has_tracked_secret_cache
 
     def evaluate(self, tool_call: Any) -> GuardDecision:
         kind = getattr(tool_call, "kind", None)
@@ -871,10 +945,18 @@ class PermissionGuard:
                         name=name,
                         paths=tuple(raw_paths),
                     )
-                if kind == "edit" and _targets_forbidden_edit_dir(raw_path, resolved, self._cwd):
+                if _targets_forbidden_dir(raw_path, resolved, self._cwd):
                     return GuardDecision(
                         allowed=False,
-                        reason=f"forbidden edit directory: {raw_path}",
+                        reason=f"forbidden directory: {raw_path}",
+                        kind=kind,
+                        name=name,
+                        paths=tuple(raw_paths),
+                    )
+                if kind == "edit" and _targets_forbidden_edit_file(raw_path, resolved):
+                    return GuardDecision(
+                        allowed=False,
+                        reason=f"forbidden edit file: {raw_path}",
                         kind=kind,
                         name=name,
                         paths=tuple(raw_paths),
@@ -898,7 +980,12 @@ class PermissionGuard:
                     name=name,
                 )
             safe_cmd = sanitize_command_for_audit(cmd)
-            allowed, reason = evaluate_command(cmd, self._cwd, self._home)
+            allowed, reason = evaluate_command(
+                cmd,
+                self._cwd,
+                self._home,
+                tracked_secret_checker=self._has_tracked_secret,
+            )
             return GuardDecision(
                 allowed=allowed,
                 reason=reason,
@@ -1281,6 +1368,7 @@ class AgyBackend:
         _ensure_isolated_agy_settings(self._home)
         resolved_cwd = os.path.realpath(cwd)
         env = dict(self._env_override) if self._env_override is not None else build_agy_env()
+        env.update(AGY_FORCED_ENV)
         guard = PermissionGuard(cwd=Path(resolved_cwd), home=self._home, audit=self._audit)
         client = _AgyACPClient(
             guard=guard,

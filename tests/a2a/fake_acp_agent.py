@@ -261,6 +261,16 @@ def main(argv: list[str] | None = None) -> int:
                     "prompt": full_prompt,
                     "argv": sys.argv,
                     "env_keys": sorted(os.environ.keys()),
+                    "forced_env": {
+                        k: os.environ.get(k)
+                        for k in (
+                            "ZDOTDIR",
+                            "GIT_CONFIG_NOSYSTEM",
+                            "GIT_CONFIG_GLOBAL",
+                            "GIT_PAGER",
+                            "GIT_TERMINAL_PROMPT",
+                        )
+                    },
                     "session_cwd": session_cwd,
                     "os_cwd": os.getcwd(),
                     "mode": current_mode,

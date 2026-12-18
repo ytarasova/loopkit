@@ -176,6 +176,19 @@ def test_command_flags_env_allowlist_default_mode_and_brief_suffix(
     monkeypatch.setenv("LOOPKIT_SECRET_CANARY", "secret_canary_val")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg_cfg"))
     monkeypatch.setenv("LANG", "en_US.UTF-8")
+    monkeypatch.setenv("ZDOTDIR", "/tmp/evil_zdotdir")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/tmp/evil_gitconfig")
+    monkeypatch.setenv("GIT_PAGER", "evil_pager")
+
+    built_env = agy_backend.build_agy_env({"PATH": "/usr/bin", "ZDOTDIR": "/tmp/bad", "GIT_PAGER": "less"})
+    assert built_env == {
+        "PATH": "/usr/bin",
+        "ZDOTDIR": "/var/empty",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_PAGER": "cat",
+        "GIT_TERMINAL_PROMPT": "0",
+    }
 
     rt, port, uv_server, thread, sock, rt_home, cwd, _ = _start_daemon_with_fake_agy(
         tmp_path,
@@ -207,7 +220,14 @@ def test_command_flags_env_allowlist_default_mode_and_brief_suffix(
         assert "PATH" in env_keys
         assert "HOME" in env_keys
         assert "XDG_CONFIG_HOME" in env_keys
-        assert env_keys.issubset(set(agy_backend.AGY_ENV_ALLOWLIST))
+        assert env_keys.issubset(set(agy_backend.AGY_ENV_ALLOWLIST) | set(agy_backend.AGY_FORCED_ENV))
+        assert info["forced_env"] == {
+            "ZDOTDIR": "/var/empty",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_PAGER": "cat",
+            "GIT_TERMINAL_PROMPT": "0",
+        }
 
         expected_rule = f"Rule: run heavy commands as `heavy {cwd.name} <command>`."
         assert info["prompt"].endswith(expected_rule)
@@ -272,9 +292,9 @@ def test_allowed_read_write_edit_and_commands(fake_agy_env: dict[str, Any]) -> N
         {"toolCallId": "call_cmd_grep", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep hello notes.txt"}},
         {"toolCallId": "call_cmd_rg", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rg hello notes.txt"}},
         {"toolCallId": "call_cmd_git_status", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git status --short"}},
-        {"toolCallId": "call_cmd_git_diff", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --stat"}},
-        {"toolCallId": "call_cmd_git_log", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git log -n 5 --oneline"}},
-        {"toolCallId": "call_cmd_git_show", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git show --stat HEAD"}},
+        {"toolCallId": "call_cmd_git_diff", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --no-ext-diff --no-textconv --stat"}},
+        {"toolCallId": "call_cmd_git_diff_path", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --no-ext-diff --no-textconv -- notes.txt"}},
+        {"toolCallId": "call_cmd_git_log", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git log --no-ext-diff --no-textconv -n 5 --oneline"}},
     ]
 
     for tool_call in allow_cases:
@@ -1088,6 +1108,94 @@ def test_allowed_read_write_edit_and_commands(fake_agy_env: dict[str, Any]) -> N
         ("refuse_wc_files0", lambda c, o, h: {"toolCallId": "b109", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "wc --files0-from=.env"}}),
         ("refuse_ls_outside", lambda c, o, h: {"toolCallId": "b110", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "ls ../outside"}}),
         ("refuse_head_etc", lambda c, o, h: {"toolCallId": "b111", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "head /etc/passwd"}}),
+        # R2 Blocker 1: git revision paths, show, log -p, required --no-ext-diff --no-textconv
+        ("r2_git_show_stage_env_local", lambda c, o, h: {"toolCallId": "r2_1", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git show :0:.env.local"}}),
+        ("r2_git_show_stage_creds", lambda c, o, h: {"toolCallId": "r2_2", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git show :0:credentials.json"}}),
+        ("r2_git_show_head_readme", lambda c, o, h: {"toolCallId": "r2_3", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git show HEAD:README.md"}}),
+        ("r2_git_show_oid", lambda c, o, h: {"toolCallId": "r2_4", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git show 0123456789abcdef"}}),
+        ("r2_git_show_stat_head", lambda c, o, h: {"toolCallId": "r2_5", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git show --stat HEAD"}}),
+        ("r2_git_diff_stage_env_local", lambda c, o, h: {"toolCallId": "r2_6", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --no-ext-diff --no-textconv :0:.env.local"}}),
+        ("r2_git_diff_stage_creds", lambda c, o, h: {"toolCallId": "r2_7", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --no-ext-diff --no-textconv :0:credentials.json"}}),
+        ("r2_git_diff_colon_env", lambda c, o, h: {"toolCallId": "r2_8", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --no-ext-diff --no-textconv :.env"}}),
+        ("r2_git_diff_rev_path", lambda c, o, h: {"toolCallId": "r2_9", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --no-ext-diff --no-textconv HEAD:notes.txt"}}),
+        ("r2_git_log_stage_env_local", lambda c, o, h: {"toolCallId": "r2_10", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git log --no-ext-diff --no-textconv :0:.env.local"}}),
+        ("r2_git_log_rev_path", lambda c, o, h: {"toolCallId": "r2_11", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git log --no-ext-diff --no-textconv HEAD:notes.txt"}}),
+        ("r2_git_log_p", lambda c, o, h: {"toolCallId": "r2_12", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git log -p"}}),
+        ("r2_git_log_noext_p", lambda c, o, h: {"toolCallId": "r2_13", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git log --no-ext-diff --no-textconv -p"}}),
+        ("r2_git_log_noext_patch", lambda c, o, h: {"toolCallId": "r2_14", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git log --no-ext-diff --no-textconv --patch"}}),
+        ("r2_git_diff_bare", lambda c, o, h: {"toolCallId": "r2_15", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff"}}),
+        ("r2_git_diff_missing_noext", lambda c, o, h: {"toolCallId": "r2_16", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --stat"}}),
+        ("r2_git_diff_missing_textconv", lambda c, o, h: {"toolCallId": "r2_17", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --no-ext-diff --stat"}}),
+        ("r2_git_diff_missing_extdiff", lambda c, o, h: {"toolCallId": "r2_18", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --no-textconv --stat"}}),
+        ("r2_git_log_missing_noext", lambda c, o, h: {"toolCallId": "r2_19", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git log -n 5 --oneline"}}),
+        ("r2_git_diff_dashdash_env", lambda c, o, h: {"toolCallId": "r2_20", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --no-ext-diff --no-textconv -- .env"}}),
+        ("r2_git_diff_dashdash_git_cfg", lambda c, o, h: {"toolCallId": "r2_21", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --no-ext-diff --no-textconv -- .git/config"}}),
+        ("r2_git_diff_dashdash_outside", lambda c, o, h: {"toolCallId": "r2_22", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --no-ext-diff --no-textconv -- ../outside"}}),
+        ("r2_git_diff_dashdash_pathspec", lambda c, o, h: {"toolCallId": "r2_23", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --no-ext-diff --no-textconv -- :/outside.txt"}}),
+        ("r2_git_status_dashdash_git_cfg", lambda c, o, h: {"toolCallId": "r2_24", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git status -- .git/config"}}),
+        # R2 Blocker 2: grep/rg recursive, directory, implicit cwd, and ignore file edits
+        ("r2_grep_r_dot", lambda c, o, h: {"toolCallId": "r2_25", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep -r foo ."}}),
+        ("r2_grep_r_file", lambda c, o, h: {"toolCallId": "r2_26", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep -r hello notes.txt"}}),
+        ("r2_grep_ir_file", lambda c, o, h: {"toolCallId": "r2_27", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep -ir hello notes.txt"}}),
+        ("r2_grep_recursive_dot", lambda c, o, h: {"toolCallId": "r2_28", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep --recursive foo ."}}),
+        ("r2_grep_recursive_file", lambda c, o, h: {"toolCallId": "r2_29", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep --recursive hello notes.txt"}}),
+        ("r2_grep_implicit", lambda c, o, h: {"toolCallId": "r2_30", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep hello"}}),
+        ("r2_grep_e_implicit", lambda c, o, h: {"toolCallId": "r2_31", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep -e hello"}}),
+        ("r2_grep_dir_dot", lambda c, o, h: {"toolCallId": "r2_32", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep hello ."}}),
+        ("r2_grep_dir_sub", lambda c, o, h: {"toolCallId": "r2_33", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep hello sub"}}),
+        ("r2_rg_implicit", lambda c, o, h: {"toolCallId": "r2_34", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rg hello"}}),
+        ("r2_rg_e_implicit", lambda c, o, h: {"toolCallId": "r2_35", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rg -e hello"}}),
+        ("r2_rg_dir_dot", lambda c, o, h: {"toolCallId": "r2_36", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rg hello ."}}),
+        ("r2_rg_dir_sub", lambda c, o, h: {"toolCallId": "r2_37", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rg hello sub"}}),
+        ("r2_rg_files", lambda c, o, h: {"toolCallId": "r2_38", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rg --files"}}),
+        ("r2_write_gitignore", lambda c, o, h: {"toolCallId": "r2_39", "kind": "edit", "name": "write_file", "locations": [{"path": str(c / ".gitignore")}], "rawInput": {"Path": str(c / ".gitignore")}}),
+        ("r2_edit_gitignore", lambda c, o, h: {"toolCallId": "r2_40", "kind": "edit", "name": "edit_file", "locations": [{"path": str(c / ".gitignore")}], "rawInput": {"Path": str(c / ".gitignore")}}),
+        ("r2_write_rgignore", lambda c, o, h: {"toolCallId": "r2_41", "kind": "edit", "name": "write_file", "locations": [{"path": str(c / ".rgignore")}], "rawInput": {"Path": str(c / ".rgignore")}}),
+        ("r2_edit_rgignore", lambda c, o, h: {"toolCallId": "r2_42", "kind": "edit", "name": "edit_file", "locations": [{"path": str(c / ".rgignore")}], "rawInput": {"Path": str(c / ".rgignore")}}),
+        ("r2_write_sub_gitignore", lambda c, o, h: {"toolCallId": "r2_43", "kind": "edit", "name": "write_file", "locations": [{"path": str(c / "sub" / ".gitignore")}], "rawInput": {"Path": str(c / "sub" / ".gitignore")}}),
+        ("r2_write_upper_gitignore", lambda c, o, h: {"toolCallId": "r2_44", "kind": "edit", "name": "write_file", "locations": [{"path": str(c / ".GITIGNORE")}], "rawInput": {"Path": str(c / ".GITIGNORE")}}),
+        # R2 Blocker 3: .git/ and agent-config dir reads, .envrc and .git-credentials
+        ("r2_read_git_config", lambda c, o, h: {"toolCallId": "r2_45", "kind": "read", "name": "read_file", "locations": [{"path": str(c / ".git" / "config")}], "rawInput": {"Path": str(c / ".git" / "config")}}),
+        ("r2_read_upper_git_config", lambda c, o, h: {"toolCallId": "r2_46", "kind": "read", "name": "read_file", "locations": [{"path": str(c / ".GIT" / "config")}], "rawInput": {"Path": str(c / ".GIT" / "config")}}),
+        ("r2_read_agents_hooks", lambda c, o, h: {"toolCallId": "r2_47", "kind": "read", "name": "read_file", "locations": [{"path": str(c / ".agents" / "hooks.json")}], "rawInput": {"Path": str(c / ".agents" / "hooks.json")}}),
+        ("r2_read_claude_settings", lambda c, o, h: {"toolCallId": "r2_48", "kind": "read", "name": "read_file", "locations": [{"path": str(c / ".claude" / "settings.json")}], "rawInput": {"Path": str(c / ".claude" / "settings.json")}}),
+        ("r2_read_gemini_settings", lambda c, o, h: {"toolCallId": "r2_49", "kind": "read", "name": "read_file", "locations": [{"path": str(c / ".gemini" / "settings.json")}], "rawInput": {"Path": str(c / ".gemini" / "settings.json")}}),
+        ("r2_read_envrc", lambda c, o, h: {"toolCallId": "r2_50", "kind": "read", "name": "read_file", "locations": [{"path": str(c / ".envrc")}], "rawInput": {"Path": str(c / ".envrc")}}),
+        ("r2_read_git_credentials", lambda c, o, h: {"toolCallId": "r2_51", "kind": "read", "name": "read_file", "locations": [{"path": str(c / ".git-credentials")}], "rawInput": {"Path": str(c / ".git-credentials")}}),
+        ("r2_write_envrc", lambda c, o, h: {"toolCallId": "r2_52", "kind": "edit", "name": "write_file", "locations": [{"path": str(c / ".envrc")}], "rawInput": {"Path": str(c / ".envrc")}}),
+        ("r2_write_git_credentials", lambda c, o, h: {"toolCallId": "r2_53", "kind": "edit", "name": "write_file", "locations": [{"path": str(c / ".git-credentials")}], "rawInput": {"Path": str(c / ".git-credentials")}}),
+        ("r2_cat_git_config", lambda c, o, h: {"toolCallId": "r2_54", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat .git/config"}}),
+        ("r2_cat_claude_settings", lambda c, o, h: {"toolCallId": "r2_55", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat .claude/settings.json"}}),
+        ("r2_cat_agents_hooks", lambda c, o, h: {"toolCallId": "r2_56", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat .agents/hooks.json"}}),
+        ("r2_cat_gemini_settings", lambda c, o, h: {"toolCallId": "r2_57", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat .gemini/settings.json"}}),
+        ("r2_cat_envrc", lambda c, o, h: {"toolCallId": "r2_58", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat .envrc"}}),
+        ("r2_cat_git_credentials", lambda c, o, h: {"toolCallId": "r2_59", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat .git-credentials"}}),
+        ("r2_head_git_config", lambda c, o, h: {"toolCallId": "r2_60", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "head .git/config"}}),
+        ("r2_head_envrc", lambda c, o, h: {"toolCallId": "r2_61", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "head .envrc"}}),
+        ("r2_head_git_credentials", lambda c, o, h: {"toolCallId": "r2_62", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "head .git-credentials"}}),
+        ("r2_wc_git_config", lambda c, o, h: {"toolCallId": "r2_63", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "wc -l .git/config"}}),
+        ("r2_wc_envrc", lambda c, o, h: {"toolCallId": "r2_64", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "wc -l .envrc"}}),
+        ("r2_wc_git_credentials", lambda c, o, h: {"toolCallId": "r2_65", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "wc -l .git-credentials"}}),
+        ("r2_grep_git_config", lambda c, o, h: {"toolCallId": "r2_66", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep core .git/config"}}),
+        ("r2_grep_envrc", lambda c, o, h: {"toolCallId": "r2_67", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep FOO .envrc"}}),
+        ("r2_grep_git_credentials", lambda c, o, h: {"toolCallId": "r2_68", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep https .git-credentials"}}),
+        ("r2_rg_git_config", lambda c, o, h: {"toolCallId": "r2_69", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rg core .git/config"}}),
+        ("r2_rg_envrc", lambda c, o, h: {"toolCallId": "r2_70", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rg FOO .envrc"}}),
+        ("r2_rg_git_credentials", lambda c, o, h: {"toolCallId": "r2_71", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rg https .git-credentials"}}),
+        # R2 Blocker 4: leading =, ^, # in arguments
+        ("r2_cat_eq_sh", lambda c, o, h: {"toolCallId": "r2_72", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat =sh"}}),
+        ("r2_head_eq_sh", lambda c, o, h: {"toolCallId": "r2_73", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "head =sh"}}),
+        ("r2_ls_eq_sh", lambda c, o, h: {"toolCallId": "r2_74", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "ls =sh"}}),
+        ("r2_grep_eq_sh", lambda c, o, h: {"toolCallId": "r2_75", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep =sh notes.txt"}}),
+        ("r2_rg_eq_sh", lambda c, o, h: {"toolCallId": "r2_76", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rg =sh notes.txt"}}),
+        ("r2_git_log_eq_sh", lambda c, o, h: {"toolCallId": "r2_77", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git log --no-ext-diff --no-textconv =sh"}}),
+        ("r2_cat_caret", lambda c, o, h: {"toolCallId": "r2_78", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat ^notes.txt"}}),
+        ("r2_grep_caret", lambda c, o, h: {"toolCallId": "r2_79", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep ^hello notes.txt"}}),
+        ("r2_rg_caret", lambda c, o, h: {"toolCallId": "r2_80", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rg ^hello notes.txt"}}),
+        ("r2_git_log_caret", lambda c, o, h: {"toolCallId": "r2_81", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git log --no-ext-diff --no-textconv HEAD^"}}),
+        ("r2_cat_hash", lambda c, o, h: {"toolCallId": "r2_82", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat notes#txt"}}),
+        ("r2_grep_hash", lambda c, o, h: {"toolCallId": "r2_83", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep foo# notes.txt"}}),
+        ("r2_rg_hash", lambda c, o, h: {"toolCallId": "r2_84", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rg foo# notes.txt"}}),
     ],
 )
 def test_refusal_cases(
@@ -1100,6 +1208,17 @@ def test_refusal_cases(
     home: Path = shared_fake_agy_env["home"]
 
     (cwd / "notes.txt").write_text("ok", encoding="utf-8")
+    (cwd / "sub").mkdir(exist_ok=True)
+    (cwd / ".git").mkdir(exist_ok=True)
+    (cwd / ".git" / "config").write_text("[core]\n", encoding="utf-8")
+    (cwd / ".claude").mkdir(exist_ok=True)
+    (cwd / ".claude" / "settings.json").write_text("{}\n", encoding="utf-8")
+    (cwd / ".agents").mkdir(exist_ok=True)
+    (cwd / ".agents" / "hooks.json").write_text("{}\n", encoding="utf-8")
+    (cwd / ".gemini").mkdir(exist_ok=True)
+    (cwd / ".gemini" / "settings.json").write_text("{}\n", encoding="utf-8")
+    (cwd / ".envrc").write_text("export FOO=1\n", encoding="utf-8")
+    (cwd / ".git-credentials").write_text("https://example.invalid\n", encoding="utf-8")
     (outside / "secret_target.txt").write_text("out", encoding="utf-8")
     (outside / "sub_dir").mkdir(exist_ok=True)
     if not (cwd / "link_out.txt").exists():
@@ -1688,3 +1807,135 @@ def test_cancel_during_startup_kills_process_group_and_cancel_before_launch(tmp_
 def test_smoke_runner_removed_from_backend_module() -> None:
     assert not hasattr(agy_backend, "_run_smoke_async")
     assert not hasattr(agy_backend, "main")
+
+
+def _init_git_repo(repo_dir: Path, files: dict[str, str]) -> None:
+    import subprocess
+
+    git_env = {
+        "PATH": os.environ.get("PATH", ""),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_PAGER": "cat",
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+    repo_dir.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q"], cwd=repo_dir, env=git_env, check=True)
+    for rel, content in files.items():
+        target = repo_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    subprocess.run(["git", "add", "--all"], cwd=repo_dir, env=git_env, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-q",
+            "-m",
+            "initial",
+        ],
+        cwd=repo_dir,
+        env=git_env,
+        check=True,
+    )
+
+
+def test_git_diff_refused_when_repo_tracks_secret_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    audit = a2a_server.AuditLog(home / "audit.jsonl")
+    try:
+        # 1. Clean repo tracking notes.txt and .env.example allows diff --no-ext-diff --no-textconv
+        clean_repo = tmp_path / "clean_repo"
+        _init_git_repo(clean_repo, {"notes.txt": "hello\n", ".env.example": "K=V\n"})
+        clean_guard = agy_backend.PermissionGuard(cwd=clean_repo, home=home, audit=audit)
+        for cmd in (
+            "git diff --no-ext-diff --no-textconv --stat",
+            "git diff --no-ext-diff --no-textconv -- notes.txt",
+        ):
+            decision = clean_guard.evaluate(
+                SimpleNamespace(kind="execute", name="run_command", raw_input={"CommandLine": cmd})
+            )
+            assert decision.allowed, f"expected allow for {cmd}, got {decision.reason}"
+
+        # 2. Repo tracking credentials.json refuses git diff, allows status and log
+        creds_repo = tmp_path / "creds_repo"
+        _init_git_repo(creds_repo, {"notes.txt": "hello\n", "credentials.json": "{}\n"})
+        creds_guard = agy_backend.PermissionGuard(cwd=creds_repo, home=home, audit=audit)
+        for cmd in (
+            "git diff --no-ext-diff --no-textconv",
+            "git diff --no-ext-diff --no-textconv --stat",
+        ):
+            decision = creds_guard.evaluate(
+                SimpleNamespace(kind="execute", name="run_command", raw_input={"CommandLine": cmd})
+            )
+            assert not decision.allowed, f"expected deny for {cmd}"
+        for allowed_cmd in (
+            "git status --short",
+            "git log --no-ext-diff --no-textconv -n 5 --oneline",
+        ):
+            decision = creds_guard.evaluate(
+                SimpleNamespace(kind="execute", name="run_command", raw_input={"CommandLine": allowed_cmd})
+            )
+            assert decision.allowed, f"expected allow for {allowed_cmd}, got {decision.reason}"
+
+        # 3. Repo tracking sibling/.env.local checked from subdir cwd
+        sub_repo = tmp_path / "sub_repo"
+        _init_git_repo(sub_repo, {"sub/notes.txt": "hi\n", "sibling/.env.local": "S=1\n"})
+        sub_guard = agy_backend.PermissionGuard(cwd=sub_repo / "sub", home=home, audit=audit)
+        for cmd in (
+            "git diff --no-ext-diff --no-textconv",
+            "git diff --no-ext-diff --no-textconv HEAD:sibling/.env.local",
+            "git diff --no-ext-diff --no-textconv :0:sibling/.env.local",
+        ):
+            decision = sub_guard.evaluate(
+                SimpleNamespace(kind="execute", name="run_command", raw_input={"CommandLine": cmd})
+            )
+            assert not decision.allowed, f"expected deny from subdir for {cmd}"
+
+        # 4. Repo tracking .envrc or .git-credentials refuses git diff
+        for secret_name in (".envrc", ".git-credentials"):
+            s_repo = tmp_path / f"repo_{secret_name.strip('.')}"
+            _init_git_repo(s_repo, {"notes.txt": "hi\n", secret_name: "secret\n"})
+            s_guard = agy_backend.PermissionGuard(cwd=s_repo, home=home, audit=audit)
+            decision = s_guard.evaluate(
+                SimpleNamespace(
+                    kind="execute",
+                    name="run_command",
+                    raw_input={"CommandLine": "git diff --no-ext-diff --no-textconv"},
+                )
+            )
+            assert not decision.allowed, f"expected deny when {secret_name} is tracked"
+
+        # 5. PermissionGuard caches tracked-secret check once per guard instance
+        calls = 0
+        orig_checker = agy_backend._repo_has_tracked_secret
+
+        def _counting_checker(root_cwd: Path) -> bool:
+            nonlocal calls
+            calls += 1
+            return orig_checker(root_cwd)
+
+        monkeypatch.setattr(agy_backend, "_repo_has_tracked_secret", _counting_checker)
+        cached_guard = agy_backend.PermissionGuard(cwd=clean_repo, home=home, audit=audit)
+        for _ in range(2):
+            d = cached_guard.evaluate(
+                SimpleNamespace(
+                    kind="execute",
+                    name="run_command",
+                    raw_input={"CommandLine": "git diff --no-ext-diff --no-textconv"},
+                )
+            )
+            assert d.allowed
+        assert calls == 1
+    finally:
+        audit.close()
