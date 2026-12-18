@@ -69,12 +69,12 @@ class Level(unittest.TestCase):
         git("checkout", "-q", "-b", "state/foo", cwd=self.repo)
         master(self.repo, "foo", "Level: chief. Parent: none (chief reports to the owner).")
         self.assertEqual(self.read(), {"level": "L0", "session": "", "parent": ""})
-        for word, want in (("lead", "L2"), ("epic", "L3"), ("worker", "L3")):
+        for word, want in (("lead", "L2"), ("product-engineer", "L3"), ("epic", "L3"), ("worker", "L3")):
             master(self.repo, "foo", f"Level: {word}. Parent: lead.")
             self.assertEqual(self.read(), {"level": want, "session": "", "parent": "lead"}, word)
 
         os.makedirs(os.path.join(self.repo, ".claude"), exist_ok=True)
-        master(self.repo, "foo", "Level: epic. Parent: lead.")
+        master(self.repo, "foo", "Level: product-engineer. Parent: lead.")
         for raw in ("{nope", json.dumps({"max_epics": 99}), "[" * 100_000 + "]" * 100_000):
             with open(os.path.join(self.repo, ".claude", "loopkit.json"), "w", encoding="utf-8") as f:
                 f.write(raw)
