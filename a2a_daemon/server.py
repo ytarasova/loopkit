@@ -55,6 +55,11 @@ from starlette.requests import Request  # noqa: E402
 from starlette.responses import JSONResponse, Response  # noqa: E402
 from starlette.routing import Route  # noqa: E402
 
+from a2a_daemon.claude_backend import (  # noqa: E402
+    check_claude_env,
+    run_claude_backend,
+)
+
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 7401
 MAX_BODY_BYTES = 65536
@@ -124,6 +129,31 @@ class BackendResult:
 
 
 BackendFn = Callable[..., Awaitable[BackendResult] | BackendResult]
+
+
+async def _default_claude_backend(
+    *,
+    backend: str,
+    cwd: str,
+    model: str | None,
+    brief: str,
+) -> BackendResult:
+    res = await run_claude_backend(
+        backend=backend,
+        cwd=cwd,
+        model=model,
+        brief=brief,
+    )
+    return BackendResult(
+        output=res.output,
+        input_tokens=res.input_tokens,
+        output_tokens=res.output_tokens,
+    )
+
+
+DEFAULT_BACKENDS: dict[str, BackendFn] = {
+    "claude": _default_claude_backend,
+}
 
 
 async def stub_backend(
@@ -457,11 +487,12 @@ def check_cwd_and_env(cwd: str, home: Path) -> tuple[str | None, str | None]:
 
 
 def check_api_key(backend: str, caller_has_api_key: bool) -> str | None:
-    """Refuse claude tasks when ANTHROPIC_API_KEY is present in daemon or caller env."""
+    """Refuse claude tasks when billing/provider env vars or caller API key are present."""
     if backend != "claude":
         return None
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        return "claude backend refused while ANTHROPIC_API_KEY is set"
+    env_err = check_claude_env()
+    if env_err is not None:
+        return env_err
     if caller_has_api_key:
         return "claude backend refused when caller has API key"
     return None
@@ -592,7 +623,7 @@ class DaemonAgentExecutor(AgentExecutor):
         self._home = home
         self._out_dir = home / "out"
         self._audit = audit
-        self._backends = backends
+        self._backends: dict[str, BackendFn] = {**DEFAULT_BACKENDS, **(backends or {})}
         self._queue_timeout = queue_timeout
         self._semaphores: dict[str, asyncio.Semaphore] = {
             name: asyncio.Semaphore(cap) for name, cap in CONCURRENCY_CAPS.items()
@@ -701,7 +732,7 @@ class DaemonAgentExecutor(AgentExecutor):
             await updater.start_work()
             logger.info("task=%s state=working backend=%s", task_id, spec.backend)
 
-            backend_fn = (self._backends or {}).get(spec.backend, stub_backend)
+            backend_fn = self._backends.get(spec.backend, stub_backend)
             maybe = backend_fn(
                 backend=spec.backend,
                 cwd=resolved_cwd,

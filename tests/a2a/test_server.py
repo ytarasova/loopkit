@@ -216,10 +216,15 @@ def _start_live_daemon(
     sock.listen(64)
     port = sock.getsockname()[1]
 
+    effective_backends: dict[str, Any] = (
+        {"agy": a2a_server.stub_backend, "claude": a2a_server.stub_backend}
+        if backends is None
+        else backends
+    )
     runtime = a2a_server.create_daemon(
         home=home,
         port=port,
-        backends=backends,
+        backends=effective_backends,
         queue_timeout=queue_timeout,
     )
     config = a2a_server.build_uvicorn_config(runtime.app, host="127.0.0.1", port=port)
@@ -249,7 +254,13 @@ def _start_live_daemon(
 
 @pytest.fixture
 def daemon_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    for var_name in (
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+    ):
+        monkeypatch.delenv(var_name, raising=False)
     home = tmp_path / "loopkit_home"
     allowed_root = tmp_path / "repos"
     allowed_root.mkdir()
@@ -1304,7 +1315,13 @@ def test_queues_concurrency_caps_timeout_and_post_queue_rechecks(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    for var_name in (
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+    ):
+        monkeypatch.delenv(var_name, raising=False)
     home = tmp_path / "queue_home"
     home.mkdir(mode=0o700)
     allowed_root = tmp_path / "repos"
@@ -1478,7 +1495,13 @@ def test_executor_audit_ordering_short_circuit_cancel_exceptions_and_lifespan(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    for var_name in (
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+    ):
+        monkeypatch.delenv(var_name, raising=False)
     home = tmp_path / "exec_home"
     home.mkdir(mode=0o700)
     allowed_root = tmp_path / "repos"
@@ -1779,7 +1802,13 @@ def test_executor_audit_ordering_short_circuit_cancel_exceptions_and_lifespan(
 
 
 def test_happy_path_output_file_summary_cap_and_audit_fields(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    for var_name in (
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+    ):
+        monkeypatch.delenv(var_name, raising=False)
     home = tmp_path / "happy_home"
     home.mkdir(mode=0o700)
     allowed_root = tmp_path / "repos"
