@@ -58,7 +58,7 @@ started it: another agent's run matches the same pattern.
 When the repo sets `"subagents": "agy"` in `.claude/loopkit.json`, everything an L2 or L3 session dispatches below itself goes to agy instead of a Claude subagent (`models.md`).
 
 - **Scope:** build steps, every kind of review, diagnosis and research all go to agy; a plan step for any of them may say `Model: agy`. The sessions at L0 to L3 stay as they are.
-- **Start:** from the work's own worktree, run the repo's `subagent_command` (default `agy --dangerously-skip-permissions -p`), then `--model <id>` from `subagent_models` (`build` or `review`, matching `subagent_models_allowed` if set), then the prompt. Always name the model: an agent's default model has failed with a 404 before any change, while a named one worked.
+- **Start:** from the work's own worktree, use `config.py`'s `subagent_start(cfg, kind, risk)`, which composes the start line from `subagent_command` (default `agy --dangerously-skip-permissions`, with no `-p` and no `--model`; `config.py` refuses a command that already carries either) and `subagent_models` (`build` or `review`, matching `subagent_models_allowed` if set): `<subagent_command> --model <id> -p "<the prompt>"`. Always name the model: an agent's default model has failed with a 404 before any change, while a named one worked.
 - **Permission prompts:** `--dangerously-skip-permissions` turns off the agent's own permission prompts for that one session. It removes prompts, not rules. The guard is the brief: every brief binds the run to its own worktree and branch and lists what still needs the owner (a force-push, a write to production outside the deploy, deleting a branch or data, a secret, spending money, mail or chat to a person).
 - **File-edit rule:** files change only with the agent's own file tools (never `sed -i`, a script that writes files, a heredoc, `>`, `>>` or `tee`).
 - **Review independence:** a review is a fresh run with its own read-only brief and its own instructions, never a continuation of the build's conversation, and at the higher effort level where the model family has one. A repo that wants the review on a different model sets `"review_model_differs": true` (default `false`).
@@ -66,3 +66,12 @@ When the repo sets `"subagents": "agy"` in `.claude/loopkit.json`, everything an
 - **Watch and fallback:** watched like any worker (10 minutes with no commit, file change or process). After two unusable tries the step goes to the previous runner (a Claude subagent on the model the kit names for that work), written as a `Ruling:` and reported to the parent with the step and the reason.
 - **The record:** run `progress.py <slug> dispatch <plan>.<step> --runner <name> --model <id>` at each dispatch, so the progress file shows which runner and model did each step and how long it took.
 - **Reporting:** it reports in its final output and messages no other session.
+
+**Which model.** The model comes from `subagent_models` by the kind of work (`build` or `review`) and the step's risk level: each entry is either one model id or a table `{"R0": "<id>", "R1": "<id>", "R2": "<id>"}` naming every level, filled by the host. A host that routes by complexity gives its stronger model to reviews and to R2 builds, and its faster one to R0 and R1 builds:
+
+```json
+"subagent_models": {
+  "build": {"R0": "<fast-model>", "R1": "<fast-model>", "R2": "<strong-model>"},
+  "review": {"R0": "<strong-model>", "R1": "<strong-model>", "R2": "<strong-model>"}
+}
+```

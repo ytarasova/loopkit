@@ -534,8 +534,8 @@ Install nothing extra: update the plugin and reload. Tests: `claude plugin test 
 - Per repo: edit `.claude/loopkit.json` (models, subagent settings below, reviewer, subagent count, runner,
   rules the checker must see in every goal) or `.claude/loopkit/goal.md`.
   - `subagents`: `"claude"` (default) or `"agy"` for everything dispatched below L3 (builds, reviews, diagnosis, research; L0 to L3 unchanged; see `skills/write-goal/subagents.md`, "Subagents on agy").
-  - `subagent_command`: start command when `subagents` is `"agy"`; default `agy --dangerously-skip-permissions -p`.
-  - `subagent_models`: `{"build": "<id>", "review": "<id>"}`, both named when `subagents` is `"agy"`.
+  - `subagent_command`: start command when `subagents` is `"agy"`; default `agy --dangerously-skip-permissions` (no `-p` and no `--model`, refused by `config.py` if present; `subagent_start(cfg, kind, risk)` composes `<subagent_command> --model <id> -p "<the prompt>"`).
+  - `subagent_models`: `build` and `review`, both named when `subagents` is `"agy"`: each is one `"<id>"` or a table `{"R0": "<id>", "R1": "<id>", "R2": "<id>"}` naming every risk level, filled by the host to route by complexity.
   - `subagent_models_allowed`: regexes a named model must match (a host that allows one model family lists it here).
   - `review_model_differs`: `false` by default; `true` makes the kit refuse a review model equal to the build model.
 - `check-pr.py` always grades a change to `.claude/loopkit.json` R2, whatever `risk_r2` says. Its CI job must check out
