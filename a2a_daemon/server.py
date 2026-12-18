@@ -681,7 +681,9 @@ class DaemonAgentExecutor(AgentExecutor):
         backends: dict[str, BackendFn] | None = None,
         queue_timeout: float = DEFAULT_QUEUE_TIMEOUT,
         claude_startup_refusal: str | None = None,
+        claude_disable_hooks: bool = False,
     ) -> None:
+        self._claude_disable_hooks = claude_disable_hooks
         self._home = home
         self._out_dir = home / "out"
         self._audit = audit
@@ -845,6 +847,9 @@ class DaemonAgentExecutor(AgentExecutor):
                         p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
                     ):
                         backend_kwargs["daemon_home"] = self._home
+                    # Daemon-side switch only; never read from task metadata.
+                    if spec.backend == "claude" and "disable_hooks" in sig.parameters:
+                        backend_kwargs["disable_hooks"] = self._claude_disable_hooks
                 except (TypeError, ValueError):
                     pass
                 maybe = backend_fn(**backend_kwargs)
@@ -1250,6 +1255,7 @@ def create_daemon(
     backends: dict[str, BackendFn] | None = None,
     queue_timeout: float = DEFAULT_QUEUE_TIMEOUT,
     claude_startup_refusal: str | None = None,
+    claude_disable_hooks: bool = False,
 ) -> DaemonRuntime:
     """Initialize secure home state, token, audit log, and guarded ASGI app."""
     configure_logging()
@@ -1268,8 +1274,9 @@ def create_daemon(
             backends=resolved_backends,
             queue_timeout=queue_timeout,
             claude_startup_refusal=claude_startup_refusal,
+            claude_disable_hooks=claude_disable_hooks,
         )
-        handler = GuardedRequestHandler(
+        handler =GuardedRequestHandler(
             agent_executor=executor,
             task_store=task_store,
             agent_card=card,
@@ -1410,6 +1417,7 @@ def serve(*, home: str | Path | None = None, port: int = DEFAULT_PORT) -> None:
     """Run the localhost A2A daemon on 127.0.0.1:<port>."""
     resolved_home = resolve_home(home)
     claude_startup_refusal = check_claude_env()
+    claude_disable_hooks = os.environ.get("LOOPKIT_A2A_CLAUDE_DISABLE_HOOKS") == "1"  # read before the scrub
     scrub_process_env()
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -1421,6 +1429,7 @@ def serve(*, home: str | Path | None = None, port: int = DEFAULT_PORT) -> None:
             home=resolved_home,
             port=actual_port,
             claude_startup_refusal=claude_startup_refusal,
+            claude_disable_hooks=claude_disable_hooks,
         )
     except BaseException:
         sock.close()

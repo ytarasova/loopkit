@@ -355,6 +355,7 @@ def _build_settings_and_sandbox(
     resolved_cwd: str,
     daemon_home: str | Path | None = None,
     env: Mapping[str, str] | None = None,
+    disable_hooks: bool = False,
 ) -> tuple[str, SandboxSettings]:
     source = os.environ if env is None else env
     home_dir = _resolve_effective_home(source)
@@ -446,12 +447,16 @@ def _build_settings_and_sandbox(
     )
     deny_rules = list(dict.fromkeys(deny_rules))
 
-    settings_payload = {
+    settings_payload: dict[str, Any] = {
         "permissions": {
             "disableBypassPermissionsMode": "disable",
             "deny": deny_rules,
         }
     }
+    if disable_hooks:
+        # Owner's user hooks and plugins off; the loopkit plugin still loads through options.plugins.
+        settings_payload["disableAllHooks"] = True
+        settings_payload["enabledPlugins"] = {}
     sandbox: SandboxSettings = {
         "enabled": True,
         "failIfUnavailable": True,
@@ -474,6 +479,7 @@ def build_claude_options(
     model: str | None = None,
     daemon_home: str | Path | None = None,
     env: Mapping[str, str] | None = None,
+    disable_hooks: bool = False,
 ) -> ClaudeAgentOptions:
     """Construct locked-down ClaudeAgentOptions for a login-only Claude subagent run."""
     model_err = check_claude_model(model)
@@ -488,6 +494,7 @@ def build_claude_options(
         resolved_cwd=resolved_cwd,
         daemon_home=daemon_home,
         env=env,
+        disable_hooks=disable_hooks,
     )
     return ClaudeAgentOptions(
         cwd=cwd,
@@ -667,6 +674,7 @@ async def run_claude_backend(
     model: str | None = None,
     brief: str,
     daemon_home: str | Path | None = None,
+    disable_hooks: bool = False,
 ) -> BackendResult:
     """Run a brief through ClaudeSDKClient after verifying login, mode, settings, and plugin."""
     del backend
@@ -677,7 +685,7 @@ async def run_claude_backend(
     if model_err is not None:
         raise ClaudeBackendRefusedError(model_err)
 
-    options = build_claude_options(cwd=cwd, model=model, daemon_home=daemon_home)
+    options = build_claude_options(cwd=cwd, model=model, daemon_home=daemon_home, disable_hooks=disable_hooks)
     configured_options = configure_can_use_tool(options)
     transport = AllowlistedSubprocessCLITransport(
         prompt=_empty_prompt_stream(),

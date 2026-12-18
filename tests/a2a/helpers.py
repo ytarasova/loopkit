@@ -261,6 +261,7 @@ def start_live_daemon(
     backends: dict[str, Any] | None = None,
     backend_factory: Callable[[a2a_server.DaemonRuntime], dict[str, Any]] | None = None,
     queue_timeout: float = 600.0,
+    claude_disable_hooks: bool = False,
 ) -> tuple[a2a_server.DaemonRuntime, int, Any, threading.Thread, socket.socket]:
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.bind(("127.0.0.1", 0))
@@ -274,6 +275,7 @@ def start_live_daemon(
         if backends is not None
         else {"agy": a2a_server.stub_backend, "claude": a2a_server.stub_backend},
         queue_timeout=queue_timeout,
+        claude_disable_hooks=claude_disable_hooks,
     )
     if backend_factory is not None:
         runtime.executor._backends = backend_factory(runtime)

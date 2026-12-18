@@ -1472,3 +1472,104 @@ def test_benign_claude_code_env_allowed_and_explicit_forbidden_refused(
             asyncio.run(claude_backend.run_claude_backend(cwd=str(tmp_path), brief="Verify bad env"))
         assert events == []
         monkeypatch.delenv(bad_k, raising=False)
+
+
+def test_disable_hooks_option_controls_settings(tmp_path: Path) -> None:
+    off = json.loads(claude_backend.build_claude_options(cwd=str(tmp_path)).settings)
+    assert "disableAllHooks" not in off
+    assert "enabledPlugins" not in off
+
+    on_opt = claude_backend.build_claude_options(cwd=str(tmp_path), disable_hooks=True)
+    on = json.loads(on_opt.settings)
+    assert on["disableAllHooks"] is True
+    assert on["enabledPlugins"] == {}
+    assert on["permissions"] == off["permissions"]
+    assert on_opt.setting_sources == ["user"]
+    assert claude_backend.SETTING_SOURCES == ("user",)
+
+
+def _run_daemon_claude_task(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    daemon_disable_hooks: bool,
+    extra_metadata: dict[str, Any] | None = None,
+) -> tuple[str, list[Any]]:
+    home, _, cwd = make_daemon_dirs(tmp_path)
+    seen_options: list[Any] = []
+
+    async def _stream(_prompt: str, options: Any) -> AsyncIterator[Any]:
+        seen_options.append(options)
+        yield _valid_init_msg()
+        yield _result_msg(result="ok")
+
+    _install_fake_client(monkeypatch, stream_fn=_stream)
+    runtime, port, uv_server, thread, sock = start_live_daemon(home, claude_disable_hooks=daemon_disable_hooks)
+    try:
+        status, resp = rpc_post(
+            port,
+            runtime.token,
+            "SendMessage",
+            send_message_params("Verify hooks switch", cwd=cwd, backend="claude", extra_metadata=extra_metadata),
+        )
+        assert status == 200
+        state = resp["result"]["task"]["status"]["state"]
+    finally:
+        uv_server.should_exit = True
+        thread.join(timeout=5.0)
+        runtime.close()
+        sock.close()
+    return state, seen_options
+
+
+@pytest.mark.parametrize("daemon_disable_hooks", [True, False])
+def test_daemon_switch_sets_hooks_option(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    daemon_disable_hooks: bool,
+) -> None:
+    state, seen = _run_daemon_claude_task(tmp_path, monkeypatch, daemon_disable_hooks=daemon_disable_hooks)
+    assert state == "TASK_STATE_COMPLETED"
+    settings = json.loads(seen[0].settings)
+    assert ("disableAllHooks" in settings) is daemon_disable_hooks
+    assert ("enabledPlugins" in settings) is daemon_disable_hooks
+
+
+@pytest.mark.parametrize("daemon_disable_hooks", [True, False])
+@pytest.mark.parametrize("key", ["disable_hooks", "disableHooks", "disableAllHooks", "enabledPlugins"])
+@pytest.mark.parametrize("value", [True, False])
+def test_task_metadata_cannot_set_hooks_option(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    daemon_disable_hooks: bool,
+    key: str,
+    value: bool,
+) -> None:
+    state, seen = _run_daemon_claude_task(
+        tmp_path,
+        monkeypatch,
+        daemon_disable_hooks=daemon_disable_hooks,
+        extra_metadata={key: value},
+    )
+    assert state == "TASK_STATE_FAILED"  # unknown metadata key is refused before any backend runs
+    assert seen == []
+
+
+def test_serve_reads_disable_hooks_env_before_scrub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[bool] = []
+
+    def _fake_create_daemon(**kwargs: Any) -> Any:
+        seen.append(kwargs["claude_disable_hooks"])
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(a2a_server, "create_daemon", _fake_create_daemon)
+    monkeypatch.setattr(a2a_server, "scrub_process_env", lambda: os.environ.pop("LOOPKIT_A2A_CLAUDE_DISABLE_HOOKS", None))
+    monkeypatch.setenv("LOOPKIT_A2A_HOME", str(tmp_path / "serve_home"))
+    for raw, expected in (("1", True), ("0", False), ("", False), (None, False)):
+        if raw is None:
+            monkeypatch.delenv("LOOPKIT_A2A_CLAUDE_DISABLE_HOOKS", raising=False)
+        else:
+            monkeypatch.setenv("LOOPKIT_A2A_CLAUDE_DISABLE_HOOKS", raw)
+        with pytest.raises(RuntimeError, match="stop"):
+            a2a_server.serve(port=0)
+        assert seen[-1] is expected
