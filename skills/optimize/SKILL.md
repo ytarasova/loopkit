@@ -248,7 +248,7 @@ them.
 Given an intake file (`/optimize <file>`), start at Discover and go on
 without asking again. The prompt names the run and nothing else: the grants,
 caps and solver are in the file, the exact commands in `contract.md`, and the
-repo's own limits (how many subagents, what must not be touched) in its
+repo's own limits (max epics, what must not be touched) in its
 constitution and `.claude/loopkit.json`. Steps 3 to 6 run as one goal
 (`write-goal`, ending at the run's PR): plan 1 the suite, plan 2 the
 baseline and the run. A grant the file lacks goes under "Waiting on".
@@ -275,7 +275,7 @@ cut-down diff too. Its body passes `check-pr.py`, with:
   everything it built, used as its user would, through the main path, the
   refusals and the edge cases its outcome names, with the evidence
   `write-goal` asks of that kind of change. It is walked on what one try left
-  standing, before the next reset, by a subagent that did not score it
+  standing, before the next reset, walked by the project lead in its own thread
   (`write-goal/agents/walker.md`, which cannot touch data), and
   costs no solver session. It shows the finished result first, every screen
   with real data in it, then each step that failed, shown failing: a list of

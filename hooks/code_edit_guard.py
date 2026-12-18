@@ -25,8 +25,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from level import GIT_SECONDS, level  # noqa: E402
 
 TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
-ROUTE_CLAUDE = "Dispatch a sonnet subagent (haiku when mechanical)"
-ROUTE_AGY = "Dispatch an agy subagent (/loopkit:agy, agy-run --level build)"
+ROUTE_CLAUDE = "Hand this to an epic: a Neon (agy), Sonnet or Opus goal session in its own worktree, started by the lead"
+ROUTE_AGY = "Hand this to an epic: a Neon (agy), Sonnet or Opus goal session in its own worktree, started by the lead"
 REASON = ("loopkit: this {} session's main thread writes no code. The owner: \"can we make sure we don't use opus models "
           "for actual buildin\" and \"that should be part of loopkit\". {} for this edit; plans, progress, evidence and "
           "page files are yours.")

@@ -31,14 +31,16 @@ def tearDownModule():
 
 def reason(level):
     return (f"loopkit: this {level} session's main thread writes no code. The owner: \"can we make sure we don't use opus "
-            "models for actual buildin\" and \"that should be part of loopkit\". Dispatch a sonnet subagent (haiku when "
-            "mechanical) for this edit; plans, progress, evidence and page files are yours.")
+            "models for actual buildin\" and \"that should be part of loopkit\". Hand this to an epic: a Neon (agy), "
+            "Sonnet or Opus goal session in its own worktree, started by the lead for this edit; plans, progress, "
+            "evidence and page files are yours.")
 
 
 def reason_agy(level):
     return (f"loopkit: this {level} session's main thread writes no code. The owner: \"can we make sure we don't use opus "
-            "models for actual buildin\" and \"that should be part of loopkit\". Dispatch an agy subagent (/loopkit:agy, "
-            "agy-run --level build) for this edit; plans, progress, evidence and page files are yours.")
+            "models for actual buildin\" and \"that should be part of loopkit\". Hand this to an epic: a Neon (agy), "
+            "Sonnet or Opus goal session in its own worktree, started by the lead for this edit; plans, progress, "
+            "evidence and page files are yours.")
 
 
 class Guard(unittest.TestCase):
@@ -226,10 +228,9 @@ class Guard(unittest.TestCase):
         for lv_env, lv_name in ((L3, "L3"), (L2, "L2")):
             got = self.refused(f"{repo}/src/x.py", env=lv_env, cwd=repo)
             self.assertEqual(got, reason_agy(lv_name))
-            self.assertIn("/loopkit:agy", got)
-            self.assertIn("agy-run --level build", got)
-            self.assertNotIn("sonnet", got)
-            self.assertNotIn("haiku", got)
+            self.assertIn("Neon (agy), Sonnet or Opus goal session", got)
+            self.assertNotIn("subagent", got)
+            self.assertNotIn("agy-run", got)
             self.assertNotIn("model-fast", got)
         self.allowed(f"{repo}/docs/plans/p.md", cwd=repo)
         self.allowed(f"{repo}/.claude/loopkit/x", cwd=repo)

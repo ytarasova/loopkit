@@ -52,10 +52,7 @@ order. A tree that is one long chain has no width; look for another seam.
 
 ## The work: run what is ready
 
-Run every piece whose needs are met, as many at once as the machine and the
-budget allow, not in list order. When the approach to a piece is open and its
-verification reads a number, try a few approaches at once and keep the best reading;
-say what the others scored.
+Run every piece whose needs are met sequentially inside the epic (or across up to `max_epics` epics, never via subagents). When the approach to a piece is open and its verification reads a number, try a few approaches and keep the best reading; say what the others scored.
 
 ## Synthesis: put it back together
 
@@ -109,8 +106,7 @@ it. Rules that keep a hierarchy honest:
   path and hands it up.
 - **Each level checks the level below** before merging up, never deeper and
   never less.
-- **Depth is earned.** Add a level only when a subtree will not fit one
-  context, usually orchestrator, lead and worker at most.
+- **Depth is bounded.** Keep three active levels at most: `chief` (`L0`), `lead`, and sizeable `epic` (no subagents).
 
 ## In every domain
 

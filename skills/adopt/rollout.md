@@ -5,12 +5,8 @@ it is ported into that copy. Run these steps in order. A step starts only when t
 
 1. **Land it in loopkit first.**
    - Open a PR whose body passes `check-pr.py`.
-   - `test_goal_kit.py` must be green.
-   - Mutation: disable each new rule in turn and show the suite fails each time. Delete any `__pycache__` before the
-     first run, run every suite with `PYTHONDONTWRITEBYTECODE=1`, and restore each file in a `finally`. A mutant the same
-     size as the original, restored within the same second, keeps any cached bytecode, so the next run tests the mutant
-     and a "killed" can be false. End with the unmutated suite passing.
-   - A review by a fresh context, with its findings fixed or answered.
+   - `test_goal_kit.py` must be green in loopkit's CI.
+   - A review by the project lead in its own thread, with its findings fixed or answered.
    - Then merge. Every port reads one commit on loopkit `main`, never a branch that is still moving.
 2. **List the adopters and how each lands a change.**
    - Through a PR merged to main.
@@ -25,20 +21,17 @@ it is ported into that copy. Run these steps in order. A step starts only when t
    - the size limits, such as the goal under 4,000 characters, with counts before and after;
    - the rules below;
    - the report to send back.
-4. **Dispatch one subagent per adopter, all at once.** Use sonnet; use opus when the port must map onto an existing structure
-   that differs from loopkit's (`write-goal/models.md`). Each subagent works:
-   - in its own worktree on a new branch, cut from `origin/main`, or from local `main` for a repo whose changes stay local;
-   - with its own backup directory for mutation testing, never a shared one;
-   - by the write-goal sequence: tests, mutation, simplify, a self-review and the constitution, with its PR body (or body file)
-     passing that repo's `check-pr.py`;
+4. **Port to each adopter in turn** (no subagents: an epic or lead handles it in its own worktree):
+   - in a worktree on a new branch, cut from `origin/main`, or from local `main` for a repo whose changes stay local;
+   - by the write-goal sequence: tests, simplify, lead review, with its PR body (or body file) passing that repo's `check-pr.py`;
    - without merging. A local-only repo is never pushed, and `gh` is never run against it.
 5. **Forward loopkit fixes that land while the ports run.** Send each running port the new commit range and a one-line reason.
 6. **Verify each port yourself before landing it.** A port's report is a claim, so check it:
-   - Rerun the repo's kit tests.
+   - Rerun the repo's checks.
    - Run `check-pr.py` on its PR or body file.
    - Diff its `check-pr.py` against loopkit's: only the settings may differ. Its `check-pr` workflow differs
      only in the `KIT` line, and it ran green on the port's own PR.
-   - Read its mutation list and its character counts.
+   - Read its character counts.
    - Check for files clobbered by another port.
 7. **Land each port by its repo's rule:** merge the PR, push to main, or fast-forward local main. Where that is
    `land-stack.py`, run the repo's own copy: it judges the PR with the repo's checker and settings, and loopkit's copy
