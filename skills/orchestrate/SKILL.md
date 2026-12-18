@@ -103,8 +103,10 @@ done, the worktree is yours to remove (job 6).
    for heavy checks, if it has one. Subagents run on agy through `/loopkit:agy`, not the `Agent` tool (never fork to
    build), at the level for their role: `build` (`gemini-pro-orchestrator-neon`, default; agy routes Neon for planning
    and review and Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`, every review including the UX review),
-   and `probe` (`gemini-4-hydrogen-low`, read-only lookups and counts); no other models are allowed. Every call passes
-   `--model`, never `agy`'s default model; orchestrator and L3 threads stay Claude.
+   and `probe` (`gemini-4-hydrogen-low`, read-only lookups and counts). Every call passes `--model`, never `agy`'s
+   default model; orchestrator and L3 threads stay Claude. A plan step's `Model:` line names a model from
+   `write-goal/models.md`; a Claude subagent (sonnet to build, opus to review) is only the fallback when agy is out of
+   quota or the work needs credentials or production.
    Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to `build` agy
    builder subagents (`gemini-pro-orchestrator-neon`, via `/loopkit:agy`), 3 to 6 at once while chunks wait, never above `max_parallel` (default 5; raise it in
    `.claude/loopkit.json` for 6), within the host's heavy-check lock and memory. Each lane has its own worktree and

@@ -83,7 +83,7 @@ Rolling a loopkit change out to repos that adopted it: `skills/adopt/rollout.md`
 
 Models: the intent says which orchestrator the work needs ("This is best
 handled by Fable 5.2, because ..." or Opus 5.5), and the master plan names a
-model per step (haiku, sonnet or opus), from `write-goal/models.md`.
+model per step (haiku, sonnet or opus, or one of five gemini names), from `write-goal/models.md`.
 
 What changed in each version, and how to upgrade: [`CHANGELOG.md`](CHANGELOG.md).
 
