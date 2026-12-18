@@ -57,6 +57,9 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
               reports to the owner and says "Parent: none (L0 reports to the owner)."
   risk        for a goal whose master plan says the risk release's "Kit:" or later: each unticked step carries
               "Risk: R0|R1|R2 because <reason>"
+  effort      for a goal whose master plan says the effort release's "Kit:" or later: each ask in "## Asks"
+              quotes the owner's words and each plan step carries a time budget ("Budget: 1h" or "Estimate: 1h"),
+              with no step or plan size cap; older goals only warn
   repo        .superpowers/ is git-ignored when it exists; on a branch other than main, no kit file
               (CONSTITUTION.md, .claude/, the lessons file) changes unless the master plan says it touches one
 Settings: .claude/loopkit.json (see the write-goal skill).
@@ -129,15 +132,20 @@ def step_risk(master: str, plan: str, step: str) -> re.Match | None:
     return None
 
 
-ESTIMATE = re.compile(r"\bEstimate:[ \t]*(?:(\d+(?:\.\d+)?)[ \t]*h)?(?:[ \t]*(\d+)[ \t]*m)?")
-STEP_MAX, STEP_IDEAL, PLAN_MAX = 4 * 60, 60, 16 * 60  # minutes: a step at most 4h (1h or less ideally), a plan (a task) at most 16h
+EFFORT = (0, 14, 99)  # set at merge
+QUOTED = re.compile(r'"([^"\n]*)"|\u201c([^\u201c\u201d\n]*)\u201d')
+ESTIMATE = re.compile(r"\b(?:Budget|Estimate):[ \t]*(?:(\d+(?:\.\d+)?)[ \t]*h)?(?:[ \t]*(\d+)[ \t]*m)?")
+STEP_MAX, STEP_IDEAL, PLAN_MAX = 4 * 60, 60, 16 * 60  # minutes: legacy size rules before the effort release
 KEEP = 'The owner: "always keep shipping!"'
 
 
 def estimate(step: str) -> int | None:
-    """The minutes of a step's first `Estimate: 1h`, `1.5h`, `2h 30m` or `90m`; None when it has none."""
-    e = ESTIMATE.search(step)
-    return round(float(e.group(1) or 0) * 60) + int(e.group(2) or 0) if e and (e.group(1) or e.group(2)) else None
+    """The minutes of a step's first `Budget: 1h` or `Estimate: 1h` (`1.5h`, `2h 30m`, `90m`); None when it has none."""
+    e = ESTIMATE.search(step.replace("**", "").replace("`", ""))
+    if not e or not (e.group(1) or e.group(2)):
+        return None
+    mins = round(float(e.group(1) or 0) * 60) + int(e.group(2) or 0)
+    return mins if mins > 0 else None
 
 
 def hours(minutes: int) -> str:
@@ -241,6 +249,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     plan_eta = check_pr.owner_rules(master, check_pr.PLAN_ETA)  # and one started before plan ETAs on those
     lands_1a = check_pr.owner_rules(master, check_pr.LANDS_1A)  # and one started before the Lands check read 1a steps on those
     risk = check_pr.owner_rules(master, check_pr.RISK_STEPS)  # and one started before risk levels on those
+    effort = check_pr.owner_rules(master, EFFORT)  # and one started before effort rules on those
     if master and not owner:
         warns.append('the master plan has no "Kit: <version>" line, so this goal started before kit 0.14: '
                      "the Owner read and the watch are not checked")
@@ -353,7 +362,11 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             if not line.startswith("|") or not line.rstrip().endswith("|") or len(cells) < 3:
                 fails.append(f"Asks row is not \"| A<n> | <the owner's words> | <UC ids, or dropped by {cfg['owner']} YYYY-MM-DD> |\": {line[:60]}")
                 continue
-            ask, last = cells[0], cells[-1]
+            ask, words, last = cells[0], "|".join(cells[1:-1]).strip(), cells[-1]
+            if not any((a or b).strip() for a, b in QUOTED.findall(words)):
+                (fails if effort else warns).append(
+                    f'{ask} does not quote the ask: put the owner\'s words in quotation marks ("...")'
+                )
             ids = re.findall(r"\bUC\d+\b", last)
             if re.match(dropped, last, re.I):
                 continue
@@ -395,20 +408,26 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 if big and (not NOT_BUILD.match(title) or BUILDS.search(before)):
                     fails.append(f'"{head}" step {m} is on {big.group(1).lower()} and names no design, review, diagnosis or orchestration: '
                                  "a step that writes code runs on sonnet, or haiku for mechanical work")
-        for head, body in plans.items() if sizing else ():  # 0.14.6: pieces of 1h or less, at most 4h; a task at most 16h
+        for head, body in plans.items():
             total = 0
             for m, line in plan_steps(body):
                 mins = estimate(line)
                 if mins is None:
-                    fails.append(f'"{head}" step {m} has no estimate: add "Estimate: 1h" (aim for 1h or less, at most 4h).')
+                    if effort:
+                        fails.append(f'"{head}" step {m} has no time budget: add "Budget: 1h" (or "Estimate: 1h").')
+                    elif sizing:
+                        fails.append(f'"{head}" step {m} has no estimate: add "Estimate: 1h" (aim for 1h or less, at most 4h).')
+                    else:
+                        warns.append(f'"{head}" step {m} has no time budget: add "Budget: 1h" (or "Estimate: 1h").')
                     continue
                 total += mins
-                if mins > STEP_MAX:
-                    fails.append(f'"{head}" step {m} is estimated at {hours(mins)}, over the 4h maximum: split it into pieces of 1h or less where it '
-                                 'splits. The owner: "if we cannot deliver something in 4h it is too big!"')
-                elif mins > STEP_IDEAL:
-                    warns.append(f'"{head}" step {m} is estimated at {hours(mins)}: split it if it splits. The owner: "ideal size is 1h or less!"')
-            if total > PLAN_MAX:
+                if sizing and not effort:
+                    if mins > STEP_MAX:
+                        fails.append(f'"{head}" step {m} is estimated at {hours(mins)}, over the 4h maximum: split it into pieces of 1h or less where it '
+                                     'splits. The owner: "if we cannot deliver something in 4h it is too big!"')
+                    elif mins > STEP_IDEAL:
+                        warns.append(f'"{head}" step {m} is estimated at {hours(mins)}: split it if it splits. The owner: "ideal size is 1h or less!"')
+            if sizing and not effort and total > PLAN_MAX:
                 fails.append(f'"{head}" totals {hours(total)}, over a task\'s 2 days of build (16h): split it into more plans (tasks) before it starts. '
                              'The owner: "the item should not take more than 1-2d to build total"')
         ticked = set(re.findall(r"^- \[x\] Plan (\d+) step (\d+[a-z]?)\b", sections(prog).get("Steps", ""), re.M | re.I))

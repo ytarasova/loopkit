@@ -5,9 +5,9 @@ reading the state branch. Before the first push, publish it with the
 claude-artifacts tools (`publish_version`, a new artifact, private to its
 owner; sharing is the owner's choice) and write its link at the top of the
 progress file, `Tracking: https://claude.ai/artifact/... ETA: 2026-12-17 14:00 EST`,
-the template's first blank. The ETA is the run's finish from measured
-durations, in the owner's local time and labelled with its zone as `date +%Z`
-prints it on their machine, never UTC; restate it at every republish.
+the template's first blank. ETA means merged and live, from measured times, in
+the owner's local time (`date +%Z`, never UTC), with no idle nights or weekends
+in it; watch windows are listed separately and block nothing.
 `check-goal.py` fails a progress file without that line, an ETA in UTC, or
 one earlier than the Now line. Every open plan carries its own ETA, one line per plan
 (`- Plan N ETA: YYYY-MM-DD HH:MM <zone>`) under What is left, restated at every
@@ -42,8 +42,8 @@ never links into a branch.
 `.claude/loopkit.json`, written by `adopt`). A goal tracks one parent issue,
 the master plan's `Issue:` line, with its title, as `Issue: ABC-12: <title>`
 (`check-goal.py` fails a master plan without it). Issues the run files are sub-issues of a named parent
-(`tracker.parents`, by kind), never top level. A follow-up goes into the plan
-first, and into the tracker only from there. Issues worked this period carry the
+(`tracker.parents`, by kind), never top level. Found work gets its own ticket
+and never joins the goal unless the ask cannot work without it. Issues worked this period carry the
 repo's current period: its sprint, or its week label where it uses one (`tracker.week_label`). Work on the repo's own tooling and process (the
 kit, the constitution, CLAUDE.md, rules, goal kits) is maintenance: it goes
 under `tracker.maintenance_parent`, on `tracker.maintenance_track`, never top

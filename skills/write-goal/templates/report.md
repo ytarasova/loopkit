@@ -3,7 +3,7 @@
 The shape of every message to the owner about a run: a status, an answer to "eta?", the end message. Blanks are
 filled at each report, never sent as they are.
 
-{{FILL: two or three lines: where the run is, what changed since the last report, and the ETA in the owner's local time with its zone}}
+{{FILL: two or three lines: where the run is, what changed, merged-and-live ETA in owner's local time/zone (no idle nights/weekends; watch windows separate), and per-goal hours building, reviewing and waiting}}
 
 **Waiting on you.** {{FILL: one line per decision: what it is and where it came from, in one sentence; the run's recommendation; what happens until you answer}}
 

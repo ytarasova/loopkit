@@ -1,6 +1,6 @@
 # {{TITLE}}: progress
 
-Tracking: {{FILL: the tracking page's link (claude-artifacts, private to its owner), published before the first push}} ETA: {{FILL: the run's finish from measured durations, in the owner's local time and its zone as date +%Z prints it: YYYY-MM-DD HH:MM EST}}
+Tracking: {{FILL: the tracking page's link (claude-artifacts, private to its owner), published before the first push}} ETA: {{FILL: the run's finish (merged and live, measured times, no idle nights/weekends), in the owner's local time and zone as date +%Z prints it: YYYY-MM-DD HH:MM EST}}
 
 Where the run is. The master plan holds the facts, this file holds the state, and the goal text carries neither. Updated at
 every state change, then committed and pushed, and the tracking page above republished from it (write-goal, The tracking page).
@@ -30,9 +30,7 @@ migration). One line each: what, branch, worktree, command, its model, and the t
 
 ## What is left
 
-Every step still to come, in order, including the ones after the last task (reviews, lanes, PRs, the report). Each with the
-time left, read again at every state change. Each open plan has its own ETA line (one per plan) above the table, from measured durations in the owner's
-local time and its zone as date +%Z prints it, restated at every state change; a finished plan needs none.
+Every step still to come, in order, including reviews, lanes, PRs and the report, each with time left. Each open plan has its merged-and-live ETA line above (no idle nights/weekends; watch windows listed separately, blocking nothing).
 
 - Plan 1 ETA: {{FILL: the plan's finish from measured durations, in the owner's local time and its zone as date +%Z prints it: YYYY-MM-DD HH:MM EST}}
 
