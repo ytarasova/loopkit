@@ -26,6 +26,24 @@ DEFAULT_TIMEOUT = 1800
 TIMEOUT_GRACE = 30
 KILL_GRACE = 5
 DRAIN_GRACE = 0.5
+KIT_SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "write-goal", "scripts")
+
+
+def repo_settings(cwd):
+    """The loopkit settings of the repo at cwd (config.load() exits on a bad file)."""
+    sys.path.insert(0, KIT_SCRIPTS)
+    import config  # pyright: ignore[reportMissingImports]
+
+    here = os.getcwd()
+    try:
+        os.chdir(cwd)
+        try:
+            config.to_top()
+        except FileNotFoundError:  # no git on PATH: read the settings at cwd itself
+            pass
+        return config.load()
+    finally:
+        os.chdir(here)
 
 
 class _Terminated(BaseException):
@@ -52,7 +70,7 @@ def build_parser():
     parser = argparse.ArgumentParser(
         prog="agy-run",
         usage=(
-            "agy-run [--level build|review|probe] [--cwd DIR] "
+            "agy-run [--level build|review|probe] [--risk R0|R1|R2] [--cwd DIR] "
             "[--timeout SECONDS] [--json] [--add-dir DIR ...] "
             "(--brief-file FILE | PROMPT...)"
         ),
@@ -68,6 +86,11 @@ def build_parser():
             "probe for read-only lookups and counts). "
             "Always passes --model; never uses agy's default model."
         ),
+    )
+    parser.add_argument(
+        "--risk",
+        choices=("R0", "R1", "R2"),
+        help="The step's risk: picks the build model from a subagent_models.build table in .claude/loopkit.json.",
     )
     parser.add_argument(
         "--cwd",
@@ -185,7 +208,7 @@ def build_command(agy_bin, args, prompt_text):
     cmd = [
         agy_bin,
         "--model",
-        MODELS[args.level],
+        getattr(args, "model", None) or MODELS[args.level],
         "--dangerously-skip-permissions",
         "--print-timeout",
         f"{args.timeout}s",
@@ -327,6 +350,13 @@ def main(argv=None):
         print(f"agy-run: --cwd is not a directory: {args.cwd}", file=sys.stderr)
         return 2
     prompt_text = resolve_prompt(parser, args)
+    cfg = repo_settings(args.cwd)
+    if cfg["subagents"] == "claude":
+        print('agy-run: subagents is "claude" in .claude/loopkit.json: run this brief as a Claude Sonnet subagent', file=sys.stderr)
+        return 2
+    if args.level == "build":
+        build = cfg["subagent_models"].get("build")
+        args.model = build.get(args.risk) if isinstance(build, dict) else build
     agy_bin = resolve_agy_binary()
     cmd = build_command(agy_bin, args, prompt_text)
 

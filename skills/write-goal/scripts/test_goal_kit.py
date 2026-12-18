@@ -1363,6 +1363,12 @@ def gemini_models_test() -> None:
         for name in ("gemini-cli", "gemini", "gemini-4-neon-low", "gemini-4-hydrogen-xhigh", "gemini-4-neon-xhigh-low", "gemini-4-neon-high/x",
                      "gemini-4-neon-high:low", "gemini-4-neon-high.5", "gemini-4-neon-higher", "gemini-pro-orchestrator-neon-x"):
             assert said in on(name), name
+        with open(os.path.join(repo, ".claude", "loopkit.json")) as f:
+            conf = json.load(f)
+        with open(os.path.join(repo, ".claude", "loopkit.json"), "w") as f:
+            json.dump({**conf, "subagents": "claude"}, f)
+        assert 'but subagents is "claude"' in on("gemini-4-neon-high")
+        assert 'but subagents is "claude"' not in on("sonnet")
 
 
 def step_block_1a_test() -> None:

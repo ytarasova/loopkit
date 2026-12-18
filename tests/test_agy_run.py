@@ -130,6 +130,35 @@ class AgyRunTests(unittest.TestCase):
             self.assertNotIn("--mode", argv)
             self.assertEqual(argv[argv.index("--print-timeout") + 1], "1800s")
 
+    def test_repo_settings_pick_the_build_model_and_can_refuse(self):
+        table = {"R0": "gemini-4-hydrogen-high", "R1": "gemini-4-neon-high", "R2": "gemini-pro-orchestrator-neon"}
+        with tempfile.TemporaryDirectory() as repo:
+            os.makedirs(os.path.join(repo, ".claude"))
+
+            def run(cfg, *args):
+                with open(os.path.join(repo, ".claude", "loopkit.json"), "w", encoding="utf-8") as f:
+                    json.dump(cfg, f)
+                return self.run_wrapper([*args, "--cwd", repo, "hi"])
+
+            def model(res):
+                self.assertEqual(res.returncode, 0, res.stderr)
+                argv = self.parse_fake_output(res.stdout)[1]["argv"]
+                return argv[argv.index("--model") + 1]
+
+            tabled = {"subagent_models": {"build": table}}
+            self.assertEqual(model(run(tabled, "--risk", "R0")), "gemini-4-hydrogen-high")
+            self.assertEqual(model(run(tabled)), "gemini-pro-orchestrator-neon")
+            self.assertEqual(model(run(tabled, "--level", "review", "--risk", "R0")), "gemini-4-neon-xhigh")
+            self.assertEqual(model(run({"subagent_models": {"build": "gemini-4-neon-high"}})), "gemini-4-neon-high")
+            refused = run({"subagents": "claude"})
+            self.assertEqual((refused.returncode, refused.stdout), (2, ""), refused.stderr)
+            self.assertIn("Sonnet", refused.stderr)
+            for bad in ({"subagents": "gemini"}, {"subagent_models": {"build": "other"}},
+                        {"subagent_models": {"build": {"R0": "gemini-4-neon-high"}}}, {"subagent_models": {"review": "x"}}):
+                res = run(bad)
+                self.assertEqual((res.returncode, res.stdout), (1, ""), f"{bad}: {res.stderr}")
+                self.assertIn("subagent", res.stderr)
+
     def test_help_states_build_default_and_levels(self):
         res = self.run_wrapper(["--help"])
         self.assertEqual(res.returncode, 0)

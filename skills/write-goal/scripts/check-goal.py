@@ -370,6 +370,8 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             for step in ([f"{m}. {t.split(chr(10))[0]}" for m, t in bold_steps(body)] if lands_1a else re.findall(r"^\d+\.\s[^\n]*", block, re.M)):
                 if not re.search(STEP_MODEL, step, re.I):
                     fails.append(f'"{head}" step names no model ("Model: haiku, sonnet, opus or one of the five gemini names in models.md"): {step[:50]}')
+                elif cfg.get("subagents") == "claude" and re.search(r"\bModel:\s*gemini", step, re.I):
+                    fails.append(f'"{head}" step names a gemini model, but subagents is "claude" in {config.FILE}: {step[:50]}')
         for head, body in plans.items():
             n = re.match(r"Plan (\d+)", head)
             block = body.split("**Steps**", 1)[1].split("\n**", 1)[0] if "**Steps**" in body else ""

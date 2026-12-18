@@ -27,6 +27,8 @@ DEFAULTS = {
     "ends_at": "pr",  # "pr": the goal ends at an open PR; "production": it ends on gates read after deploy
     "orchestrator": "Opus 5.5",  # the default; the intent recommends Opus 5.5 or Fable 5.2 per goal (models.md)
     "max_parallel": 5,
+    "subagents": "agy",  # "claude": nothing of this repo goes to agy (agy-run and check-goal refuse)
+    "subagent_models": {},  # {"build": id or {"R0": id, "R1": id, "R2": id}}: ids from BUILD_MODELS, read by agy-run
     "runner": "",  # the one entry point for commands, e.g. "make", "rake", "./bin/dev"
     "bypass": [],  # backticked commands that skip the runner, e.g. ["npx", "bundle exec"]
     "goal_rules": {},  # {"text the goal must keep": "the rule it stands for"}
@@ -60,6 +62,10 @@ CLAUSES = {  # every constitution clause the kit cites, by stable name, at this 
 }
 
 
+RISKS = ("R0", "R1", "R2")
+BUILD_MODELS = ("gemini-pro-orchestrator-neon", "gemini-4-neon-high", "gemini-4-hydrogen-high")  # models.md's builders
+
+
 def to_top() -> None:
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     os.chdir(top.stdout.strip() or ".")
@@ -76,6 +82,15 @@ def load() -> dict:
     bad = []
     if cfg["ends_at"] not in ("pr", "production"):
         bad.append(f'ends_at is {cfg["ends_at"]!r}; use "pr" or "production"')
+    if cfg["subagents"] not in ("agy", "claude"):
+        bad.append(f'subagents is {cfg["subagents"]!r}; use "agy" or "claude"')
+    sm = cfg["subagent_models"]
+    ok = isinstance(sm, dict) and not set(sm) - {"build"}
+    if ok and "build" in sm:
+        table = sm["build"] if isinstance(sm["build"], dict) else dict.fromkeys(RISKS, sm["build"])
+        ok = set(table) == set(RISKS) and all(m in BUILD_MODELS for m in table.values())
+    if not ok:
+        bad.append(f'subagent_models must be {{"build": <id> or {{"R0": <id>, "R1": <id>, "R2": <id>}}}} with ids from {", ".join(BUILD_MODELS)}')
     if not isinstance(cfg["bypass"], list):
         bad.append("bypass must be a list of commands")
     if not isinstance(cfg["assurance"], list):
