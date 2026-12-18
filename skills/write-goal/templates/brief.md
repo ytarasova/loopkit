@@ -28,7 +28,7 @@ it, then CONSTITUTION.md and CLAUDE.md.
   `gemini-pro-orchestrator-neon`, or the repo's `subagent_models.build` setting selected with `--risk R0|R1|R2`; `agy`
   routes Neon for planning and review and Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`, every review
   but R2's, the UX review included), and `probe` (`gemini-4-hydrogen-low`, read-only lookups and counts). Every `agy`
-  call passes `--model`, never `agy`'s default model.
+  call passes `--model`, never `agy`'s default model. Always start `agy` through `agy-run`, never a direct `agy` call.
 - Workers: each stops every background server it started, by pid, before its final report. You start long-lived stacks
   and port-forwards yourself, detached, never inside a subagent. At each sweep stop a worker with no tool call for 10
   minutes and read its result from its files (`agy-run` has only a wall-clock timeout, `--timeout`, default 1800s, and no idle watchdog).

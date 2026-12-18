@@ -24,6 +24,7 @@ Recommend **Fable 5.2** when any of these holds, and name which:
 - an Opus run on this work already stalled, missed its gates, or made rulings the owner reversed.
 
 Otherwise recommend **Opus 5.5**: the plans are clear, the steps are well specified, and the gates are mechanical.
+An L3 goal session may run on **Sonnet 5.5** (`new-goal.py --orchestrator "Sonnet 5.5"`): it plans, dispatches and reports.
 
 ## A model per step
 

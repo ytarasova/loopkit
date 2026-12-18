@@ -16,7 +16,7 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
   master      "## Asks": "| A<n> | <the owner's words> | <UC ids that exist, or dropped by <owner> YYYY-MM-DD> |"
   master      "## Use cases" with "| UC<n> | who does what | ui, service or cli |" rows, each on some plan's
               "Proves UC<n>." line (a use case no step proves is a hole)
-  master      "## Models" with "Orchestrator: Opus 5.5" or "Fable 5.2" (and the goal naming the same model), and
+  master      "## Models" with "Orchestrator: Opus 5.5" or "Fable 5.2", on an L3 also "Sonnet 5.5" (the goal naming the same model), and
               "Model: haiku|sonnet|opus" on every numbered step of every plan (write-goal's models.md)
   progress    a "Tracking: https://... ETA: YYYY-MM-DD HH:MM <zone>" line above the first section: the tracking page, built locally with page.py
   progress    a "**Now (YYYY-MM-DD HH:MM UTC):**" line no older than the last Log entry; no stamp (Now, Log,
@@ -360,9 +360,10 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             if not ids:
                 fails.append(f"{ask} maps to no use case and was not dropped by {cfg['owner']} on a date: every ask is built and proven, or dropped by name")
             fails.extend(f"{ask} names {uc}, which the Use cases table does not define" for uc in ids if uc not in cases)
-        orch = re.search(r"^Orchestrator:\s*((?:Opus|Fable)\s+[\d.]+)", secs.get("Models", ""), re.M)
+        l3 = re.search(r"^Level: L3\.", master.split("\n## ", 1)[0], re.M)  # an L3 goal session may run on Sonnet
+        orch = re.search(rf"^Orchestrator:\s*((?:Opus|Fable{'|Sonnet' if l3 else ''})\s+[\d.]+)", secs.get("Models", ""), re.M)
         if "Models" in secs and not orch:
-            fails.append('master plan "## Models" names no orchestrator ("Orchestrator: Opus 5.5" or "Fable 5.2", and why)')
+            fails.append('master plan "## Models" names no orchestrator ("Orchestrator: Opus 5.5" or "Fable 5.2", on an L3 also "Sonnet 5.5", and why)')
         elif orch and goal and orch.group(1) not in goal:
             fails.append(f"master plan's orchestrator is {orch.group(1)} but the goal does not name it; rescaffold with --orchestrator")
         for head, body in plans.items():

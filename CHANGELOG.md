@@ -2,6 +2,40 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.85
+
+`agy-run` prepends a fixed rules preamble to every brief, and the agy, orchestrator and goal-brief docs require launching `agy` through `agy-run`.
+
+| Change | Where |
+| --- | --- |
+| Prepend a short fixed rules preamble to every brief passed to `agy` (use `heavy <worktree> <command>` when `heavy` is on `PATH`, stop every background server started by pid before finishing, read no `.env` file or credential), with tests covering `heavy` present and absent on `PATH`. | `skills/agy/scripts/agy-run`, `tests/test_agy_run.py` |
+| State in the agy and orchestrator skills and the goal brief template to always start `agy` through `agy-run`, never a direct `agy` call. | `skills/agy/SKILL.md`, `skills/orchestrate/SKILL.md`, `skills/write-goal/templates/brief.md` |
+| Set `"subagents": "agy"` in loopkit's own `.claude/loopkit.json` (keeping the kit's public default `"claude"` in `config.py`). | `.claude/loopkit.json` |
+
+Upgrading: nothing to change.
+
+## 0.14.84
+
+An L3 goal session may run on Sonnet. A master plan headed `Level: L3.` may name `Orchestrator: Sonnet 5.5`; Opus and Fable stay allowed, and other levels are unchanged.
+
+| Change | Where |
+| --- | --- |
+| `check-goal.py` accepts a Sonnet orchestrator on an L3 master plan only. | `skills/write-goal/scripts/check-goal.py` |
+| The goal templates say the session "plans, dispatches, reports" instead of "orchestrates". | `skills/write-goal/templates/goal-pr.md`, `goal-production.md` |
+| The models page says an L3 may run on Sonnet. | `skills/write-goal/models.md` |
+
+Upgrade note: nothing to do. An existing goal checks as before; to put an L3 on Sonnet, scaffold it with `new-goal.py --orchestrator "Sonnet 5.5"`.
+
+## 0.14.83
+
+`hooks/code_edit_guard.py` now fails closed with default settings on any configuration error instead of failing open.
+
+| Change | Where |
+| --- | --- |
+| Catch `(SystemExit, Exception)` and validate a dict result in `repo_config()` so config errors (such as `RecursionError` on deeply nested JSON, `ImportError`, `TypeError`, or a non-dict config) fall back to `{}` and deny main-thread code edits with the default settings and wording. | `hooks/code_edit_guard.py`, `tests/test_code_edit_guard.py` |
+
+Upgrading: nothing to change.
+
 ## 0.14.82
 
 Repos can configure `"subagents"` (`"claude"` or `"agy"`) and `"subagent_models"` (`build` as a single model id or per-risk `R0`/`R1`/`R2` table) in `.claude/loopkit.json`, `agy-run --risk R0|R1|R2` selects the build model from that setting, and `code_edit_guard.py` names the agy route when `"subagents": "agy"`.

@@ -55,9 +55,9 @@ class Guard(unittest.TestCase):
         cls.tmp.cleanup()
         cls.scratch.cleanup()
 
-    def run_hook(self, path, env=L3, tool="Write", key="file_path", extra=None, cwd=None, penv=None):
+    def run_hook(self, path, env=L3, tool="Write", key="file_path", extra=None, cwd=None, penv=None, guard=GUARD):
         data = {"tool_name": tool, "tool_input": {key: path}, "cwd": cwd or self.repo, **(extra or {})}
-        p = subprocess.run([sys.executable, GUARD], input=json.dumps(data), capture_output=True, text=True,
+        p = subprocess.run([sys.executable, guard], input=json.dumps(data), capture_output=True, text=True,
                            env={**GITENV, **(env or {}), **(penv or {})}, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)
         return json.loads(p.stdout) if p.stdout else None, p.stderr
@@ -271,6 +271,28 @@ class Guard(unittest.TestCase):
         repo_agy, _ = self._repo_with_settings(json.dumps({"plans_dir": None, "subagents": "agy"}))
         self.assertEqual(self.refused(f"{repo_agy}/src/x.py", env=L3, cwd=repo_agy), reason_agy("L3"))
         self.allowed(f"{repo_agy}/docs/plans/p.md", env=L3, cwd=repo_agy)
+
+    def test_repo_config_errors_fail_closed_with_defaults(self):
+        repo, _ = self._repo_with_settings("[" * 100_000 + "]" * 100_000)
+        self.assertEqual(self.refused(f"{repo}/src/x.py", env=L3, cwd=repo), reason("L3"))
+        self.allowed(f"{repo}/docs/plans/p.md", env=L3, cwd=repo)
+
+        hooks_dir = os.path.dirname(GUARD)
+        for cfg_source in (None, "def load(top=''):\n    raise TypeError('bad config')\n", "def load(top=''):\n    return []\n"):
+            t = tempfile.TemporaryDirectory()
+            self.addCleanup(t.cleanup)
+            copied_hooks = os.path.join(t.name, "hooks")
+            os.makedirs(copied_hooks)
+            for name in ("code_edit_guard.py", "level.py"):
+                shutil.copy2(os.path.join(hooks_dir, name), os.path.join(copied_hooks, name))
+            if cfg_source is not None:
+                scripts_dir = os.path.join(t.name, "skills", "write-goal", "scripts")
+                os.makedirs(scripts_dir)
+                with open(os.path.join(scripts_dir, "config.py"), "w", encoding="utf-8") as f:
+                    f.write(cfg_source)
+            copied_guard = os.path.join(copied_hooks, "code_edit_guard.py")
+            self.assertEqual(self.refused(f"{self.repo}/src/x.py", env=L3, cwd=self.repo, guard=copied_guard), reason("L3"))
+            self.allowed(f"{self.repo}/docs/plans/p.md", env=L3, cwd=self.repo, guard=copied_guard)
 
 
 if __name__ == "__main__":

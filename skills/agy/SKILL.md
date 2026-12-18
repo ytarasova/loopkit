@@ -23,7 +23,7 @@ Workers (build, non-R2 review, probe) run on `agy` through `/loopkit:agy` and `a
 
 ## Running a subagent
 
-The wrapper script lives at `<base>/scripts/agy-run` (where `<base>` is this skill's base directory shown when the skill loads). Write each brief file with the `Write` tool using a unique path per parallel run (never shell redirection):
+The wrapper script lives at `<base>/scripts/agy-run` (where `<base>` is this skill's base directory shown when the skill loads). Always start `agy` through `agy-run`, never a direct `agy` call (`agy-run` prepends the fixed preamble: `heavy <worktree> <command>` when `heavy` is on `PATH`, stop background servers by pid, read no `.env` or credential). Write each brief file with the `Write` tool using a unique path per parallel run (never shell redirection):
 
 ```bash
 python3 <base>/scripts/agy-run --level build --cwd /path/to/repo --brief-file /tmp/agy-brief-task.md
