@@ -144,11 +144,11 @@ class Guard(unittest.TestCase):
 
     def test_subagents_agy_refusal_names_agy(self):
         repo = self.repo_with_settings({"subagents": "agy"})
-        agy = "agy (agy --dangerously-skip-permissions -p)"
+        agy = "agy (agy --dangerously-skip-permissions --model <the step's model> -p)"
         for env, lv in ((L3, "L3"), (L2, "L2")):
             msg = self.refused(f"{repo}/src/x.py", env, cwd=repo)
             self.assertIn("Dispatch agy", msg)
-            self.assertIn("agy --dangerously-skip-permissions -p", msg)
+            self.assertIn("agy --dangerously-skip-permissions --model <the step's model> -p", msg)
             self.assertNotIn("sonnet", msg)
             self.assertEqual(msg, reason(lv, agy))
         self.allowed(f"{repo}/docs/plans/p.md", cwd=repo)
@@ -156,19 +156,40 @@ class Guard(unittest.TestCase):
     def test_subagents_agy_command_and_build_model(self):
         cases = (
             ({"subagents": "agy", "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-xhigh"}},
-             "agy (agy --dangerously-skip-permissions -p --model gemini-4-neon-high)"),
-            ({"subagents": "agy", "subagent_command": "agy --auto -p", "subagent_models": {"build": "gemini-4-neon-high"}},
-             "agy (agy --auto -p --model gemini-4-neon-high)"),
-            ({"subagents": "agy", "subagent_command": "agy --auto -p"},
-             "agy (agy --auto -p)"),
+             "agy (agy --dangerously-skip-permissions --model gemini-4-neon-high -p)"),
+            ({"subagents": "agy", "subagent_command": "agy --auto", "subagent_models": {"build": "gemini-4-neon-high"}},
+             "agy (agy --auto --model gemini-4-neon-high -p)"),
+            ({"subagents": "agy", "subagent_command": "agy --auto"},
+             "agy (agy --auto --model <the step's model> -p)"),
+            ({"subagents": "agy", "subagent_models": {"build": {"R0": "gemini-4-flash", "R1": "gemini-4-neon-high", "R2": "gemini-4-neon-xhigh"}}},
+             "agy (agy --dangerously-skip-permissions --model <the step's model> -p)"),
             ({"subagents": "agy", "subagent_command": ""},
-             "agy (agy --dangerously-skip-permissions -p)"),
+             "agy (agy --dangerously-skip-permissions --model <the step's model> -p)"),
+            ({"subagents": "agy", "subagent_command": "   "},
+             "agy (agy --dangerously-skip-permissions --model <the step's model> -p)"),
             ({"subagents": "agy", "subagent_models": {"review": "gemini-4-neon-xhigh"}},
-             "agy (agy --dangerously-skip-permissions -p)"),
+             "agy (agy --dangerously-skip-permissions --model <the step's model> -p)"),
             ({"subagents": "agy", "subagent_models": "bad"},
-             "agy (agy --dangerously-skip-permissions -p)"),
+             "agy (agy --dangerously-skip-permissions --model <the step's model> -p)"),
             ({"subagents": "agy", "subagent_models": {"build": 123}},
-             "agy (agy --dangerously-skip-permissions -p)"),
+             "agy (agy --dangerously-skip-permissions --model <the step's model> -p)"),
+            ({"subagents": "agy", "subagent_models": {"build": "  "}},
+             "agy (agy --dangerously-skip-permissions --model <the step's model> -p)"),
+        )
+        for cfg, who in cases:
+            repo = self.repo_with_settings(cfg)
+            msg = self.refused(f"{repo}/src/x.py", cwd=repo)
+            self.assertNotIn("sonnet", msg)
+            self.assertEqual(msg, reason("L3", who))
+
+    def test_subagents_agy_strips_trailing_dash_p(self):
+        cases = (
+            ({"subagents": "agy", "subagent_command": "agy --auto -p", "subagent_models": {"build": "gemini-4-neon-high"}},
+             "agy (agy --auto --model gemini-4-neon-high -p)"),
+            ({"subagents": "agy", "subagent_command": "agy --dangerously-skip-permissions -p"},
+             "agy (agy --dangerously-skip-permissions --model <the step's model> -p)"),
+            ({"subagents": "agy", "subagent_command": "agy --auto -p ", "subagent_models": {"build": {"R0": "a", "R1": "b", "R2": "c"}}},
+             "agy (agy --auto --model <the step's model> -p)"),
         )
         for cfg, who in cases:
             repo = self.repo_with_settings(cfg)
