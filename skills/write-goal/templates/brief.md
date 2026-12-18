@@ -13,7 +13,7 @@ it, then CONSTITUTION.md and CLAUDE.md.
   (`date +%Z`). Republish it at every push of that file, the ETA restated from measured durations.
 - The tracker, when the repo has one (`tracker` in `.claude/loopkit.json`): the goal tracks the master plan's `Issue:`;
   issues you file are sub-issues of a named parent, never top level: {{FILL: the parents by kind from `tracker.parents`, e.g. security: ABC-57, or "none"}};
-  follow-ups go into the plan first; issues worked this week carry {{FILL: `tracker.week_label`}}; work on the repo's own tooling and
+  follow-ups go into the plan first; issues worked this period go in the repo's current period: {{FILL: `tracker.week_label`, e.g. the current Jira sprint}}; work on the repo's own tooling and
   process goes under {{FILL: `tracker.maintenance_parent`}} on {{FILL: `tracker.maintenance_track`}}, never top level, and so do dev-loop, local-test-versus-CI and delivery-wait issues (each may carry a related link to the goal that owns the theme, never sit under it); a tracker write goes to the chief of staff with SendMessage, straight or through your L2; {{FILL: `tracker.handoff`}} is how the chief of staff makes it.
 - Proof that it works: every use case shown on a running stack, as its user meets it: the curl request and the
   response it got, the CLI command and its console output, UI screenshots at an https URL. Tests are Assurance, never

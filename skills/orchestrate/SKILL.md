@@ -55,7 +55,7 @@ command such as `/reload-plugins`, or a target that is not a Claude session, and
 dialog open. Find a session's address by matching its tmux pane id to the ListAgents row (with ade: `tmux -L ade display -t
 <name> -p '#{pane_id}'`); titles go stale, so never match on them. Look the address up again after any restart. Answer a
 message by sending to its `from` address. Issue-tracker filings and fixed-by reports go to the chief of staff with SendMessage,
-straight from the session that has them or through its L2, never through the L1. A subagent reports in its final report and messages no other session.
+straight from the session that has them or through its L2, never through the L1; the message starts `jira: <what, why, parent, owner, source>` (`linear: …` is still accepted). A subagent reports in its final report and messages no other session.
 
 Send a message only when it changes what the receiver does next. Send a merge, a blocker, a decision for the owner, an owner's ruling,
 or a missed or moved ETA (new ETA and why); the report lines above (blocker, decision, finish, live, signal) are such messages.
@@ -100,7 +100,7 @@ done, the worktree is yours to remove (job 6).
    prompts; never start one another way. Every subagent prompt carries the rule: files are read and changed with the
    Read, Edit and Write tools only, never `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files
    (Bash runs programs), and the rule that it reports in its final report and messages no other session. Add the host's rule
-   for heavy checks, if it has one. Every subagent dispatch names its model: builds use sonnet (haiku when mechanical);
+   for heavy checks, if it has one. Every subagent dispatch names its model: builds use sonnet (haiku when mechanical; or the roles in `write-goal/models.md`: builds gemini-4-neon-high or gemini-4-hydrogen-high);
    an opus dispatch's description starts with review, design, diagnose, research, audit or verify; a fork runs on the
    session's model, so never fork to build.
    Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to sonnet

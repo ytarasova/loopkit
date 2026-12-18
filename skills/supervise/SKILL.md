@@ -29,7 +29,7 @@ not a Claude session, and then only into an empty input with no dialog open. Fin
 pane id to the ListAgents row (with ade: `tmux -L ade display -t <name> -p '#{pane_id}'`); titles go stale, so never match
 on them. Look the address up again after any restart. Answer a message by sending to its `from` address. Issue-tracker
 filings and fixed-by reports go to the chief of staff with SendMessage, straight from the session that has them or through
-its L2; they do not pass through you (job 7). A subagent reports in its
+its L2; they do not pass through you (job 7). Such a message starts `jira: <what, why, parent, owner, source>` (`linear: …` is still accepted). A subagent reports in its
 final report and messages no other session.
 
 Send a message only when it changes what the receiver does next. Send a merge, a blocker, a decision for the owner, an owner's ruling,

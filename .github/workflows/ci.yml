@@ -48,6 +48,18 @@ jobs:
       - run: python3 -m pip install pytest==9.2.0 pytest-xdist==3.9.0  # dev-only test tools: the kit itself is stdlib
       - run: scripts/run-kit-tests  # pytest -n auto over the kit's tests; pytest.ini says which
 
+  plugin:  # the mod's own tests (hooks/*.test.ts) and its manifest check; needs no login or key
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: npm install -g @anthropic-ai/claude-code@2.1.352
+      - run: claude plugin test .
+      - run: claude plugin validate .
+
   kit-in-a-repo:  # the suite as a repo runs it: the kit copied to .claude/skills/write-goal, nothing of loopkit above it
     runs-on: ubuntu-latest
     timeout-minutes: 30
