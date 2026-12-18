@@ -1,0 +1,404 @@
+#!/usr/bin/env python3
+"""Run a prompt non-interactively via the agy CLI, streaming and logging output."""
+
+import argparse
+import codecs
+from datetime import datetime
+import errno
+import io
+import os
+import selectors
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import time
+
+MODELS = {
+    "build": "gemini-pro-orchestrator-neon",
+    "review": "gemini-4-neon-xhigh",
+    "probe": "gemini-4-hydrogen-low",
+}
+
+DEFAULT_LEVEL = "build"
+DEFAULT_TIMEOUT = 1800
+TIMEOUT_GRACE = 30
+KILL_GRACE = 5
+DRAIN_GRACE = 0.5
+
+
+class _Terminated(BaseException):
+    """Raised from a termination signal handler so cleanup runs through finally."""
+
+    def __init__(self, signum):
+        super().__init__(signum)
+        self.signum = signum
+
+
+def non_negative_int(value):
+    """Parse a non-negative integer timeout in seconds."""
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid integer value: {value!r}") from exc
+    if parsed < 0:
+        raise argparse.ArgumentTypeError(f"timeout must be >= 0, got {parsed}")
+    return parsed
+
+
+def build_parser():
+    """Build the CLI argument parser for agy-run."""
+    parser = argparse.ArgumentParser(
+        prog="agy-run",
+        usage=(
+            "agy-run [--level build|review|probe] [--cwd DIR] "
+            "[--timeout SECONDS] [--json] [--add-dir DIR ...] "
+            "(--brief-file FILE | PROMPT...)"
+        ),
+        description="Run a self-contained prompt via the agy CLI (always passes --model).",
+    )
+    parser.add_argument(
+        "--level",
+        choices=tuple(MODELS),
+        default=DEFAULT_LEVEL,
+        help=(
+            f"Model level (default: {DEFAULT_LEVEL}; build routes Neon for planning and review "
+            "and Hydrogen for edits and tests, review for every review including the UX review, "
+            "probe for read-only lookups and counts). "
+            "Always passes --model; never uses agy's default model."
+        ),
+    )
+    parser.add_argument(
+        "--cwd",
+        default=".",
+        help="Working directory for agy (default: current directory).",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=non_negative_int,
+        default=DEFAULT_TIMEOUT,
+        help=(
+            f"Timeout in seconds passed to --print-timeout (0 waits with no limit; "
+            f"default: {DEFAULT_TIMEOUT})."
+        ),
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Pass --output-format json to agy.",
+    )
+    parser.add_argument(
+        "--add-dir",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="Additional directory to pass to agy --add-dir (repeatable).",
+    )
+    parser.add_argument(
+        "--brief-file",
+        metavar="FILE",
+        help="Read the prompt from FILE (or - for stdin) instead of positional arguments.",
+    )
+    parser.add_argument(
+        "prompt",
+        nargs="*",
+        metavar="PROMPT",
+        help="Prompt text when --brief-file is not given.",
+    )
+    return parser
+
+
+def resolve_prompt(parser, args):
+    """Return the prompt string from --brief-file or positional PROMPT."""
+    if args.brief_file is not None and args.prompt:
+        parser.error("cannot pass both --brief-file and PROMPT")
+    if args.brief_file is None and not args.prompt:
+        parser.error("either --brief-file FILE or PROMPT... is required")
+    if args.brief_file == "-":
+        try:
+            text = sys.stdin.read()
+        except (OSError, UnicodeDecodeError) as exc:
+            print(f"agy-run: cannot read brief from stdin: {exc}", file=sys.stderr)
+            sys.exit(2)
+        if not text.strip():
+            parser.error("brief from stdin is empty")
+    elif args.brief_file is not None:
+        try:
+            with open(args.brief_file, encoding="utf-8") as f:
+                text = f.read()
+        except (OSError, UnicodeDecodeError) as exc:
+            print(f"agy-run: cannot read brief file {args.brief_file}: {exc}", file=sys.stderr)
+            sys.exit(2)
+        if not text.strip():
+            parser.error(f"brief file is empty: {args.brief_file}")
+    else:
+        text = " ".join(args.prompt)
+        if not text.strip():
+            parser.error("prompt is empty")
+    if "\x00" in text:
+        parser.error("prompt must not contain NUL bytes")
+    return text
+
+
+def resolve_agy_binary():
+    """Locate $AGY_BIN if set, else `agy` on PATH."""
+    target = os.environ.get("AGY_BIN") or "agy"
+    resolved = shutil.which(target)
+    if resolved is None:
+        print(f"agy-run: agy binary not found ({target})", file=sys.stderr)
+        sys.exit(127)
+    # Resolve relative paths before Popen switches into --cwd.
+    return os.path.abspath(resolved)
+
+
+def open_log_file(level):
+    """Create a private log file in ${TMPDIR:-/tmp}/loopkit-agy/ without overwriting."""
+    tmp_root = os.environ.get("TMPDIR") or "/tmp"
+    log_dir = os.path.abspath(os.path.join(tmp_root, "loopkit-agy"))
+    # Refuse a symlinked final directory so logs are not redirected on a shared /tmp.
+    if os.path.islink(log_dir):
+        raise OSError(f"log directory is a symlink: {log_dir}")
+    # Restrict mode on creation because logs carry repo code and command output.
+    os.makedirs(log_dir, mode=0o700, exist_ok=True)
+    st = os.lstat(log_dir)
+    if not stat.S_ISDIR(st.st_mode):
+        raise OSError(f"log directory is not a directory: {log_dir}")
+    if hasattr(os, "getuid") and st.st_uid != os.getuid():
+        raise PermissionError(f"log directory is not owned by current user: {log_dir}")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    pid = os.getpid()
+    for attempt in range(100):
+        suffix = f"-{attempt}" if attempt else ""
+        path = os.path.join(log_dir, f"{stamp}-{pid}{suffix}-{level}.log")
+        try:
+            # O_EXCL prevents collisions across parallel runs and refuses to follow symlinks.
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            continue
+        return path, os.fdopen(fd, "wb")
+    raise OSError(f"could not create unique log file in {log_dir}")
+
+
+def build_command(agy_bin, args, prompt_text):
+    """Construct the agy command with -p and the prompt last."""
+    cmd = [
+        agy_bin,
+        "--model",
+        MODELS[args.level],
+        "--dangerously-skip-permissions",
+        "--print-timeout",
+        f"{args.timeout}s",
+    ]
+    if args.json:
+        cmd.extend(["--output-format", "json"])
+    for extra_dir in args.add_dir:
+        cmd.extend(["--add-dir", extra_dir])
+    cmd.extend(["-p", prompt_text])
+    return cmd
+
+
+def _unlink_quietly(path):
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def _write_all(fd, data):
+    view = memoryview(data)
+    while view:
+        written = os.write(fd, view)
+        view = view[written:]
+
+
+def _make_emitter():
+    """Return (emit, finish) writers that stop forwarding on BrokenPipeError."""
+    stdout_open = True
+    stdout_buf = getattr(sys.stdout, "buffer", None)
+    stdout_fd = None
+    if stdout_buf is not None:
+        try:
+            stdout_fd = sys.stdout.fileno()
+        except (AttributeError, io.UnsupportedOperation, ValueError):
+            stdout_fd = None
+    if stdout_fd is not None:
+        try:
+            sys.stdout.flush()
+        except BrokenPipeError:
+            stdout_open = False
+    decoder = codecs.getincrementaldecoder("utf-8")("replace") if stdout_buf is None else None
+
+    def emit(data):
+        nonlocal stdout_open
+        if not stdout_open:
+            return
+        try:
+            if stdout_fd is not None:
+                # Write to the raw fd so a broken pipe leaves no buffered bytes for shutdown warnings.
+                _write_all(stdout_fd, data)
+            elif stdout_buf is not None:
+                stdout_buf.write(data)
+                stdout_buf.flush()
+            else:
+                sys.stdout.write(decoder.decode(data))
+                sys.stdout.flush()
+        except BrokenPipeError:
+            # Keep draining agy into the log file even when the caller closes stdout.
+            stdout_open = False
+
+    def finish():
+        if stdout_open and decoder is not None:
+            tail = decoder.decode(b"", final=True)
+            if tail:
+                try:
+                    sys.stdout.write(tail)
+                    sys.stdout.flush()
+                except BrokenPipeError:
+                    pass
+
+    return emit, finish
+
+
+def terminate_process(proc):
+    """Stop the child process group with SIGTERM, falling back to SIGKILL."""
+    if proc.poll() is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        proc.wait(timeout=KILL_GRACE)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            return
+        proc.wait()
+
+
+def stream_process(proc, log_file, emit, timeout_seconds):
+    """Forward combined stdout/stderr to log_file and emit until exit or timeout."""
+    assert proc.stdout is not None
+    fd = proc.stdout.fileno()
+    # Give agy's own --print-timeout first chance to exit cleanly before forcing termination.
+    deadline = time.monotonic() + timeout_seconds + TIMEOUT_GRACE if timeout_seconds > 0 else None
+    drain_until = None
+    with selectors.DefaultSelector() as sel:
+        sel.register(fd, selectors.EVENT_READ)
+        while True:
+            now = time.monotonic()
+            if deadline is not None and now >= deadline and proc.poll() is None:
+                note = f"agy-run: timed out after {timeout_seconds}s (plus {TIMEOUT_GRACE}s grace)\n"
+                log_file.write(note.encode("utf-8"))
+                log_file.flush()
+                print(note, end="", file=sys.stderr)
+                terminate_process(proc)
+                return 124
+            if drain_until is not None:
+                wait = min(0.05, max(0.0, drain_until - now))
+            else:
+                wait = 0.5
+                if deadline is not None:
+                    wait = min(wait, max(0.0, deadline - now))
+            events = sel.select(timeout=wait)
+            if events:
+                chunk = os.read(fd, 16384)
+                if not chunk:
+                    break
+                log_file.write(chunk)
+                log_file.flush()
+                emit(chunk)
+            if drain_until is None and proc.poll() is not None:
+                # Bound the final drain so an orphaned child holding stdout cannot hang agy-run.
+                drain_until = time.monotonic() + DRAIN_GRACE
+            elif drain_until is not None and (not events or time.monotonic() >= drain_until):
+                break
+    rc = proc.wait()
+    # Map negative signal statuses to POSIX 128 + signum so sys.exit preserves them.
+    return 128 - rc if rc < 0 else rc
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not os.path.isdir(args.cwd):
+        print(f"agy-run: --cwd is not a directory: {args.cwd}", file=sys.stderr)
+        return 2
+    prompt_text = resolve_prompt(parser, args)
+    agy_bin = resolve_agy_binary()
+    cmd = build_command(agy_bin, args, prompt_text)
+
+    try:
+        log_path, log_file = open_log_file(args.level)
+    except OSError as exc:
+        print(f"agy-run: cannot create log file: {exc}", file=sys.stderr)
+        return 1
+
+    try:
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=args.cwd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                # Isolate into a process group so cancellation or timeout stops spawned children.
+                start_new_session=True,
+            )
+        except FileNotFoundError:
+            log_file.close()
+            _unlink_quietly(log_path)
+            print(f"agy-run: agy binary not found ({agy_bin})", file=sys.stderr)
+            return 127
+        except PermissionError as exc:
+            log_file.close()
+            _unlink_quietly(log_path)
+            print(f"agy-run: cannot execute agy binary ({agy_bin}): {exc}", file=sys.stderr)
+            return 126
+        except OSError as exc:
+            log_file.close()
+            _unlink_quietly(log_path)
+            print(f"agy-run: failed to start agy ({agy_bin}): {exc}", file=sys.stderr)
+            return 2 if exc.errno == errno.E2BIG else 1
+
+        prev_handlers = {}
+
+        def _on_signal(signum, _frame):
+            raise _Terminated(signum)
+
+        try:
+            for sig in (signal.SIGTERM, signal.SIGHUP):
+                prev = signal.getsignal(sig)
+                # Keep SIGHUP ignored when launched under nohup or a background shell.
+                if prev != signal.SIG_IGN:
+                    prev_handlers[sig] = prev
+                    signal.signal(sig, _on_signal)
+        except ValueError:
+            prev_handlers.clear()
+
+        emit, finish = _make_emitter()
+        try:
+            emit((log_path + "\n").encode("utf-8"))
+            return stream_process(proc, log_file, emit, args.timeout)
+        except KeyboardInterrupt:
+            terminate_process(proc)
+            return 130
+        except _Terminated as exc:
+            terminate_process(proc)
+            return 128 + exc.signum
+        finally:
+            if proc.poll() is None:
+                terminate_process(proc)
+            finish()
+            if proc.stdout is not None:
+                proc.stdout.close()
+            for sig, prev in prev_handlers.items():
+                signal.signal(sig, prev)
+    finally:
+        log_file.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
