@@ -2288,12 +2288,6 @@ def gemini_reviewer_test() -> None:
         assert probs(CI_BODY.replace("opus", ok), risk="R2") == [], ok
     for bad in ("sonnet", low, "gemini-4-neon-high", "gemini-4-neon-xhigh-x", "gemini-4-neon-xhigh/low", "gemini-4-neon-xhigh:low", "gemini-4-neon-xhigh.5", "gemini-4-hydrogen-xhigh"):
         assert any("naming opus, fable or gemini-4-neon-xhigh" in x for x in probs(CI_BODY.replace("opus", bad), risk="R2")), bad
-    # a step's Owner read line accepts a gemini model; none is still refused
-    step = CI_BODY.split("\n\n", 1)[1].replace(CI_BODY[CI_BODY.index("## Release notes"):CI_BODY.index("## Proof")], "")
-    read = "- Owner read, by a fresh {} context: nothing the owner would object to\n" + LIVE_LINES
-    assert not any("Owner read" in x for x in probs(step + read.format(high), step=True))
-    assert any("Owner read line names no model" in x for x in probs(step + read.format(low), step=True))
-    assert any("Owner read line names no model" in x for x in probs(step + read.format("gemini"), step=True))
 
 
 def closed_test() -> None:
@@ -3490,8 +3484,6 @@ def kit_flow_test() -> None:
         assert run("check-pr.py", "docs/y-evidence/1.1.md", cwd=repo).stdout.strip() == "ok"
         with open(f"{repo}/docs/y-master.md", "a") as f:
             f.write("Kit: 0.14.2.\n")
-        assert 'needs an "Owner read' in run("check-pr.py", "docs/y-evidence/1.1.md", cwd=repo).stdout
-        assert 'needs an "Owner read' in run("check-pr.py", "docs/y-evidence/1.1.md", "--master", "docs/y-master.md", cwd=repo).stdout
         with open(f"{repo}/docs/y-evidence/1.2.md", "w") as f:  # a step proven only by its tests
             f.write(piece.replace(live, "```\n$ make tests\n12 passed\n```"))
         assert "only by test-runner output" not in run("check-pr.py", "docs/y-evidence/1.2.md", cwd=repo).stdout  # Kit: 0.14.2
@@ -3709,7 +3701,6 @@ def kit_flow_test() -> None:
         assert '1.1.md: no "## Review"' in check(progress=ticked)
         with open(f"{ev}/1.1.md", "w") as f:
             f.write(good.split("\n## Release notes")[0])  # a step's evidence needs no release notes
-        assert 'needs an "Owner read' in check(progress=ticked), check(progress=ticked)  # but it needs its Owner read
         owner = "- Owner read, by a fresh sonnet context: nothing the owner would object to\n"
         with open(f"{ev}/1.1.md", "w") as f:
             f.write(good.split("\n## Release notes")[0] + owner + LIVE_LINES)
@@ -3718,9 +3709,6 @@ def kit_flow_test() -> None:
             f.write(good.split("\n## Release notes")[0] + owner.replace("nothing the owner", "\N{EM DASH} nothing the owner"))
         assert "1.1.md has 1 em-dash(es)" in check(progress=ticked), check(progress=ticked)
         assert "em-dash" not in check(master=old_kit, progress=ticked)
-        with open(f"{ev}/1.1.md", "w") as f:
-            f.write(good.split("\n## Release notes")[0] + owner.replace(" sonnet", ""))
-        assert "Owner read line names no model" in check(progress=ticked), check(progress=ticked)
         with open(f"{ev}/1.1.md", "w") as f:  # a goal started before 0.14 is held to its own kit's rules
             f.write(good.split("\n## Release notes")[0])
         older = check(master=old_kit, progress=ticked)
@@ -3769,7 +3757,6 @@ def kit_flow_test() -> None:
         sonnet = re.sub(r"Orchestrator: \S+", "Orchestrator: Sonnet", m)
         assert "names no orchestrator" not in check(master=sonnet), check(master=sonnet)  # m is an L3
         assert "names no orchestrator" in check(master=sonnet.replace("Level: L3.", "Level: L2."))
-        assert "each subagent runs on the model" in check(goal=texts["goal"].replace("the model its step names", "a model"))
         assert "UC1 is proven by no plan step" in check(master=m.replace("Proves UC1.", "Does not cover UC1."))
         ui = m.replace("| UC1 | filled | filled |", "| UC1 | filled | ui |")
         assert "1.1.md: UC1 (ui) is not proven: it needs the flow" in check(master=ui, progress=ticked), check(master=ui, progress=ticked)

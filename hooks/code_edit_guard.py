@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""loopkit code-edit guard: a PreToolUse hook (Edit, Write, MultiEdit, NotebookEdit): the main thread of an L2 or L3 session
-writes no code.
+"""loopkit code-edit guard: a PreToolUse hook (Edit, Write, MultiEdit, NotebookEdit): chief (L0), L1 and lead (L2)
+main threads write no repo code; an epic/worker (L3) may write code in its own linked git worktree, never on the default branch.
 
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) a write to a file in a git working tree when
-  - the session is L2 or L3 (see level.py), and
-  - the call is the main thread's: a subagent's input carries `agent_id`, and a subagent edits freely.
-Allowed in the main thread, by the path relative to the repo top: <plans_dir>/ (config.py, default docs/plans),
+  - the session has a level (L0-L3, see level.py), and
+  - the call is the main thread's (`agent_id` unset), and
+  - it is not L3 in its own linked git worktree on a non-default branch.
+Allowed by path relative to the repo top: <plans_dir>/ (config.py, default docs/plans),
 docs/superpowers/plans/ and .claude/loopkit/; the pages folder (LOOPKIT_PAGES, else <git-common-dir>/loopkit/pages),
-which is inside .git/ (the rest of .git/ is refused); and any path in no git tree (scratch, memory). L0, L1 and a session
-with no level are untouched. The file is `file_path` or `notebook_path`; a relative one is resolved against cwd. A path
+which is inside .git/ (the rest of .git/ is refused); and any path in no git tree (scratch, memory). A session
+with no level is untouched. The file is `file_path` or `notebook_path`; a relative one is resolved against cwd. A path
 that does not exist yet is judged from its nearest existing folder. Any internal error, and a git that hangs (10 s) or is
 missing, allows the write (exit 0, one line on stderr). Never writes a file (no .pyc either).
 """
@@ -57,28 +58,52 @@ def plans_dir(cfg):
 
 
 def check_write(path):
-    """Return (allowed, repo_cfg) for the absolute path."""
+    """Return (allowed, repo_cfg, top, git_dir, common, rel) for the absolute path."""
     d = os.path.dirname(path)
     while not os.path.isdir(d) and d != "/":
         d = os.path.dirname(d)
-    r = git(d, "--show-toplevel", "--git-common-dir")
-    top, _, common = r.stdout.partition("\n")
-    top, common = top.strip(), common.strip()
+    r = git(d, "--show-toplevel", "--git-dir", "--git-common-dir")
+    parts = r.stdout.splitlines()
+    top = parts[0].strip() if len(parts) > 0 else ""
+    git_dir = parts[1].strip() if len(parts) > 1 else ""
+    common = parts[2].strip() if len(parts) > 2 else ""
     if r.returncode != 0 or not top:
         g = git(d, "--is-inside-git-dir", "--git-common-dir")  # inside .git/ there is no work tree: not "outside git"
         inside, _, common = g.stdout.partition("\n")
         if g.returncode != 0 or inside.strip() != "true":
-            return True, {}  # not in a git working tree
-        top = None
+            return True, {}, None, "", "", ""  # not in a git working tree
+        top, git_dir = None, ""
     pages = os.path.realpath(os.environ.get("LOOPKIT_PAGES") or os.path.join(common.strip(), "loopkit", "pages"))
     if path.startswith(pages + "/"):
-        return True, {}
+        return True, {}, top, git_dir, common, ""
     if top is None:
-        return False, {}
+        return False, {}, None, "", common, ""
     cfg = repo_config(top)
     rel = os.path.relpath(path, top)
     allowed = any(rel.startswith(p + "/") for p in (plans_dir(cfg), "docs/superpowers/plans", ".claude/loopkit"))
-    return allowed, cfg
+    return allowed, cfg, top, git_dir, common, rel
+
+
+def own_worktree_code_allowed(cwd, top, git_dir, common, rel):
+    """Whether an L3 (epic/worker) session may write code here: its own linked worktree, never .git or default branch."""
+    if top is None or rel == ".git" or rel.startswith(".git/"):
+        return False
+    if not git_dir or not common or os.path.realpath(git_dir) == os.path.realpath(common):
+        return False  # must be a linked git worktree, not the main checkout
+    s = git(cwd, "--show-toplevel")
+    if s.returncode != 0 or os.path.realpath(s.stdout.strip()) != os.path.realpath(top):
+        return False  # must belong to this session's own worktree
+    br = subprocess.run(["git", "-C", top, "symbolic-ref", "--short", "-q", "HEAD"], capture_output=True, text=True,
+                        timeout=GIT_SECONDS)
+    branch = br.stdout.strip()
+    if br.returncode != 0 or not branch:
+        return False  # detached HEAD or unreadable branch fails closed
+    defaults = {"main", "master"}
+    oh = subprocess.run(["git", "-C", top, "symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"],
+                        capture_output=True, text=True, timeout=GIT_SECONDS)
+    if oh.returncode == 0 and oh.stdout.strip():
+        defaults.add(oh.stdout.strip().removeprefix("origin/"))
+    return branch not in defaults
 
 
 def judge(data):
@@ -89,11 +114,13 @@ def judge(data):
         return None
     cwd = data.get("cwd") or os.getcwd()
     lv = level(cwd)
-    if not lv or lv["level"] not in ("L2", "L3"):
+    if not lv:
         return None
     path = os.path.realpath(os.path.join(cwd, file))
-    allowed, cfg = check_write(path)
+    allowed, cfg, top, git_dir, common, rel = check_write(path)
     if allowed:
+        return None
+    if lv["level"] == "L3" and own_worktree_code_allowed(cwd, top, git_dir, common, rel):
         return None
     route = ROUTE_AGY if cfg.get("subagents") == "agy" else ROUTE_CLAUDE
     return REASON.format(lv["level"], route)

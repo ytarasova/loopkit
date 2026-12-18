@@ -173,7 +173,6 @@ CORE_RULES = {
     "did not write": "each review stage runs in a context that did not write the change",
     "PASS is a claim": "an implementer's PASS is rerun, not trusted",
     "nothing skipped": "each task runs the write-goal sequence in order",
-    "the model its step names": "each subagent runs on the model its step names",
     "progress.py": "times in the progress file come from the clock",
     "after a compaction": "the goal and the progress file are re-read after a compaction",
     "In flight": "a dispatch or unsafe step is recorded before it runs",
@@ -334,7 +333,8 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 fails.append(f'master plan has no "## {s}" section')
         if levels:  # the header's "Level: L3. Parent: <session>."
             head = master.split("\n## ", 1)[0]
-            level = re.search(r"^Level: (L[0-3])\.", head, re.M)
+            level = re.search(rf"^Level: ({config.LEVEL_TOKEN})\.", head, re.M)
+            norm = config.LEVEL_MAP[level.group(1)] if level else ""
             parent = config.PARENT.search(head)  # one line, so the two cannot come from two
             who = parent.group(1) if parent else ""  # not stripped: a space before the closing period fails the token rule
             if len(re.findall(r"^Level:", head, re.M)) > 1:
@@ -342,7 +342,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             elif not level:
                 fails.append('master plan names no level: add "Level: L3. Parent: <session>." to its header '
                              "(L1 reports to the owner, its parent L0; L3 to its L2, or to the L1 in a repo with no L2).")
-            elif level.group(1) == "L0":
+            elif norm == "L0":
                 if not re.fullmatch(r"none( \(.*\))?", who):
                     fails.append('an L0 reports to the owner: write "Parent: none (L0 reports to the owner)."')
             elif not who.strip(". ") or re.fullmatch(r"none( \(.*\))?", who):
@@ -373,7 +373,8 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             if not ids:
                 fails.append(f"{ask} maps to no use case and was not dropped by {cfg['owner']} on a date: every ask is built and proven, or dropped by name")
             fails.extend(f"{ask} names {uc}, which the Use cases table does not define" for uc in ids if uc not in cases)
-        l3 = re.search(r"^Level: L3\.", master.split("\n## ", 1)[0], re.M)  # an L3 goal session may run on Sonnet
+        lvl_m = re.search(rf"^Level: ({config.LEVEL_TOKEN})\.", master.split("\n## ", 1)[0], re.M)
+        l3 = bool(lvl_m and config.LEVEL_MAP[lvl_m.group(1)] == "L3")  # an L3/epic/worker goal session may run on Sonnet
         orch = re.search(rf"^Orchestrator:\s*((?:Opus|Fable{'|Sonnet' if l3 else ''})\s+[\d.]+)", secs.get("Models", ""), re.M)
         if "Models" in secs and not orch:
             fails.append('master plan "## Models" names no orchestrator ("Orchestrator: Opus 5.5" or "Fable 5.2", on an L3 also "Sonnet 5.5", and why)')

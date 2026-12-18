@@ -90,7 +90,7 @@ def children(plans: str, session: str, own: str = "") -> str:
                 raise ValueError('no "**Now (...):**" paragraph')
             stamp, said = re.match(r"\*\*Now \(([^)\n]*)\):\*\*\s*(.*)", now.group(0), re.S).groups()  # pyright: ignore[reportOptionalMemberAccess]  # NOW matched, so does this
             title = re.search(r"^# (.*?): master plan", master, re.M)
-            level = re.search(r"^Level: (L[0-3])\.", master, re.M)
+            level = re.search(rf"^Level: ({config.LEVEL_TOKEN})\.", master, re.M)
             ticks = re.findall(r"^- \[([ xX])\] ", section(prog, "Steps"), re.M)
             last = re.findall(r"^- (.*)$", section(prog, "Reports"), re.M)
             page = f"{os.path.basename(base)}-page.html"
@@ -112,7 +112,7 @@ def build(tpl: str, slug: str, master: str, prog: str, kids: str = "<p>No childr
         sys.exit(f'the progress file for "{slug}" has no "**Now (...):**" paragraph: the page has no stamp to say how current it is')
     stamp, said = re.match(r"\*\*Now \(([^)\n]*)\):\*\*\s*(.*)", now.group(0), re.S).groups()  # pyright: ignore[reportOptionalMemberAccess]  # NOW matched, so does this
     title = re.search(r"^# (.*?): master plan", master, re.M)
-    level = re.search(r"^Level: (L[0-3])\.", master, re.M)
+    level = re.search(rf"^Level: ({config.LEVEL_TOKEN})\.", master, re.M)
     parent = config.PARENT.search(master)
     link = re.search(r"^(?:\*\*)?Tracking:(?:\*\*)? (https://\S+)(?: +ETA: *(.*))?$", prog, re.M)
     tracking = ""

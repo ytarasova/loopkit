@@ -1,4 +1,4 @@
-"""loopkit level: which level (L0-L3) this session is, for the hooks that act only on a level session.
+"""loopkit level: which level (L0-L3, or chief/lead/epic/worker normalised to L0/L2/L3) this session is, for the hooks that act only on a level session.
 
 level(cwd) is {"level", "session", "parent"} or None (no level). Reads nothing but env, tmux, ade's level files, git and the master plan; writes nothing.
 Order: env, then ade's level file through tmux, then a level file through Orca, then the master plan. A source that gives no level falls to the next (env does not).
@@ -34,7 +34,9 @@ import subprocess  # noqa: E402
 
 GIT_SECONDS = 10  # a hung git must not hang the session; the timeout is no level
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "write-goal", "scripts"))
-HEADER = re.compile(r"^Level: (L[0-3])\. Parent: (.+?)\.?$", re.M)
+# New level words normalise to their L-number so hook callers need no change (chief -> L0, lead -> L2, epic/worker -> L3).
+LEVEL_MAP = {"L0": "L0", "L1": "L1", "L2": "L2", "L3": "L3", "chief": "L0", "lead": "L2", "epic": "L3", "worker": "L3"}
+HEADER = re.compile(r"^Level: (L[0-3]|chief|lead|epic|worker)\. Parent: (.+?)\.?$", re.M)
 
 
 def from_plan(cwd, session):
@@ -58,7 +60,7 @@ def from_plan(cwd, session):
     if not m:
         return None
     parent = m.group(2)
-    return {"level": m.group(1), "session": session, "parent": "" if parent == "none" or parent.startswith("none ") else parent}
+    return {"level": LEVEL_MAP[m.group(1)], "session": session, "parent": "" if parent == "none" or parent.startswith("none ") else parent}
 
 
 def ade_session():
@@ -104,9 +106,10 @@ def level_file(path):
 
 
 def from_file(name, got):
-    if not re.fullmatch(r"L[0-3]", got.get("LOOPKIT_LEVEL", "")):
+    norm = LEVEL_MAP.get(got.get("LOOPKIT_LEVEL", ""))
+    if not norm:
         return None
-    return {"level": got["LOOPKIT_LEVEL"], "session": name, "parent": got.get("LOOPKIT_PARENT", "")}
+    return {"level": norm, "session": name, "parent": got.get("LOOPKIT_PARENT", "")}
 
 
 def from_ade():
@@ -159,7 +162,8 @@ def level(cwd):
     env = os.environ
     session = env.get("LOOPKIT_SESSION", "")
     if "LOOPKIT_LEVEL" in env:
-        if not re.fullmatch(r"L[0-3]", env["LOOPKIT_LEVEL"]) or not session:
+        norm = LEVEL_MAP.get(env["LOOPKIT_LEVEL"])
+        if not norm or not session:
             return None
-        return {"level": env["LOOPKIT_LEVEL"], "session": session, "parent": env.get("LOOPKIT_PARENT", "")}
+        return {"level": norm, "session": session, "parent": env.get("LOOPKIT_PARENT", "")}
     return from_ade() or from_orca() or from_plan(cwd, session)
