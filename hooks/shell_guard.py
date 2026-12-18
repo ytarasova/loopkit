@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""loopkit shell guard: a PreToolUse hook (Bash) with three refusals.
+"""loopkit shell guard: a PreToolUse hook (Bash) with six refusals.
 
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
   (c) the command runs `pkill` or `killall`, in every session (a pattern kill can stop other sessions' work). A `kill`
@@ -11,7 +11,16 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
       `perl -i`, a `>` or `>>` redirection into a file, `tee FILE`, `python -c` or `node -e` code that writes a file, and
       a heredoc fed to python or node whose body does. `/dev/null`, `/dev/stderr`, `/dev/stdout`, `/dev/tty`,
       `/dev/fd/N`, fd dups (`2>&1`) and arithmetic (`(( a > b ))`) are not files.
-  (d) at L2 and L3 the command changes a goal master plan (`*-master.md`): rm, chmod, chown or truncate on one; mv with one
+  (d) the session is L1, L2 or L3 and the command is a tracker write. Only simple commands whose program is curl, wget,
+      http, https, xh (xhs, httpie), jira or acli are judged: git, rg, echo and any other program whose text merely names a
+      tracker host are not. A client aimed at a tracker host (*.atlassian.net, api.atlassian.com, api.linear.app, or a host in
+      a variable with `/rest/api/` in the path; Confluence under /wiki/ is not) passes ONLY as a plain read, by an
+      ALLOW-LIST (plain_read): GET or HEAD, no body, every option on a short read-only list; anything else is refused. On
+      api.linear.app curl may POST a literal GraphQL query (a `mutation`, or a body it cannot read, is refused). The Jira CLIs:
+      a noun (issue, epic, sprint, workitem) then a write verb among the words (`jira -p ABC issue create`), `acli jira ...
+      <write verb>`. `eval`, and `xargs` of one of those programs, with a tracker host in the command, fail closed. A heredoc
+      body or a stdin pipe is not read. The reason is linear_guard's. An internal error in this rule fails closed.
+  (e) at L2 and L3 the command changes a goal master plan (`*-master.md`): rm, chmod, chown or truncate on one; mv with one
       as a source or an existing one as destination; cp, install, rsync and ln only OVERWRITING one (an existing master as
       the destination or link, or a folder that is a plans folder or already holds that name; a new master is allowed, and
       so is copying or linking FROM one); `git checkout [rev] -- path`, `git checkout <existing path>` or `git restore path`
@@ -19,11 +28,15 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
       docs/superpowers/plans; any other pathspec magic, and what it does not read (`$`, a glob, an unknown option) on a
       master or a plans folder, is refused); and `git switch`, `git checkout <branch>` or
       `git checkout -b` when the repo is on a `state/*` branch (a goal's state worktree).
+  (f) the session is a level session (L0-L3; no level is the owner's own and untouched) and the command runs `yes`, `stress`
+      or `stress-ng` as a program, or has a `while true`, `while :` or `until false` loop and no `sleep` word anywhere
+      (literal text, coarse): "no CPU burners: fake slowness in the test; to answer a prompt, use the installer's -y, or
+      printf 'y\\n' |" (so `yes | installer` is refused too).
 A heredoc fed to bash, sh or zsh is read as commands: the refusals apply to its body. A command wrapped in `heavy <who>`
 or `loopkit heavy <who>` is read as the command it wraps.
-Anything else, and any internal error, is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either). The
+Anything else, and any other internal error, is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either). The
 command is read with heavy_guard's reader (imported): quotes, comments and heredoc bodies are data; `$( )`, backticks,
-`bash -c`, `env`, `cd X &&` and the like are read through. When both refusals hit, (a) is the reason.
+`bash -c`, `env`, `cd X &&` and the like are read through. When several refusals hit, the first of (a), (c), (e), (b), (d) is the reason.
 """
 
 import sys
@@ -31,16 +44,20 @@ import sys
 sys.dont_write_bytecode = True  # before the imports below: a hook writes no file, not even a .pyc
 
 import fnmatch  # noqa: E402
+import functools  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
+import posixpath  # noqa: E402
 import re  # noqa: E402
 import subprocess  # noqa: E402
+from urllib.parse import unquote  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from heavy_guard import (MASK, MAX_DEPTH, QMASK, SHELL_WORD, SHELLS, TOO_LONG, base, c_string, close, extract,  # noqa: E402
-                         heredocs, last_command, nested, prep, quiet, reads_stdin, ssh_command, stream, too_long,
-                         unquoted, walk)
+from heavy_guard import (MASK, MAX_DEPTH, QMASK, SHELL_WORD, SHELLS, TOO_LONG, XARGS_VALUE, after_options, base,  # noqa: E402
+                         c_string, close, extract, heredocs, last_command, nested, prep, quiet, reads_stdin, ssh_command,
+                         stream, too_long, unquoted, walk)
 from level import level  # noqa: E402
+from linear_guard import DENY, in_level  # noqa: E402 (one refusal text for the MCP tools and the API)
 
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
 INTERPRETER = re.compile(r"python|node|" + SHELL_WORD.pattern)  # a heredoc line with none of these feeds no program
@@ -62,6 +79,9 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
          "output use run_in_background or pipe to tail.")
+BURNER = "no CPU burners: fake slowness in the test; to answer a prompt, use the installer's -y, or printf 'y\\n' |"
+BURNERS = ("yes", "stress", "stress-ng")
+LOOP = re.compile(r"\b(?:while\s+(?:true|:)|until\s+false)\s*(?:[;&\n#]|$)")
 MASTER = ("loopkit: that changes a goal master plan (or its state worktree) by shell; the master is edited only by its goal "
           "session through Edit, and never its Level line")
 FILE_TAIL = " (cp, mv, rm, chmod, ln and the like on a *-master.md file; reading one is fine)"
@@ -77,6 +97,10 @@ DEVICE = r"/dev/(?:null|stderr|stdout|tty|fd/\d+)"  # not files
 QUOTED_DEV = re.compile(rf"""(['"]){DEVICE}\1""")
 PY_WRITES = re.compile(r"""open\([^)]*,\s*(?:mode\s*=\s*)?['"][wax][+bt]*['"]\s*[,)]|\bwrite_text\(|\bwrite_bytes\(""")
 NODE_WRITES = re.compile(r"\b(?:writeFile|appendFile|createWriteStream)(?:Sync)?\(")
+# The Jira CLIs: an allow-list of read verbs; any other verb is a write.
+JIRA_READS = ("view", "show", "list", "ls", "search", "me", "open", "serverinfo", "version", "help")  # the only CLI verbs that pass
+JIRA_NOUNS = ("issue", "issues", "epic", "epics", "sprint", "sprints", "workitem", "workitems", "board", "boards", "project",
+              "projects", "release", "releases")  # a word before the verb (`jira issue list`)
 OPTION_VALUE = ("-W", "-X", "-r", "--require", "--import")  # an interpreter's own options that take a value
 
 
@@ -178,7 +202,7 @@ def remote_force(found, cwd, depth=0):  # HUNK ssh: the remote command is read f
 
 
 def writes(cmd, cwd, found):
-    """Whether cmd writes a file through the shell; found: its commands (one walk, shared by the three rules)."""
+    """Whether cmd writes a file through the shell; found: its commands (one walk, shared by the rules)."""
     if redirects(cmd):
         return True
     for w, _ in found:
@@ -224,6 +248,16 @@ def kills(found):
     """KILL when the commands found run `pkill` or `killall` (read through wrappers, `bash -c`, `heavy`, `$( )`), else
     None. A `kill` with a pattern or group target is not checked yet."""
     return KILL if any(base(w[0]) in ("pkill", "killall") for w, _ in found) else None
+
+
+def burns(cmd, found):
+    """BURNER when a command found is `yes`, `stress` or `stress-ng`, or cmd has a `while true`, `while :` or `until false`
+    loop and no `sleep` word anywhere (literal text: a `sleep` outside the loop body hides the loop), else None."""
+    if any(base(w[0]) in BURNERS for w, _ in found):
+        return BURNER
+    if LOOP.search(cmd.replace("\\\n", " ")) and not re.search(r"\bsleep\b", cmd):
+        return BURNER
+    return None
 
 
 def is_master(p):
@@ -394,15 +428,16 @@ def on_state(folder):
 
 
 def scan(cmd, cwd, depth=0):
-    """(force, write, kill, opaque, master): whether cmd force-pushes, writes a file through the shell, kills by pattern,
-    the kinds of what cannot be read (see heavy_guard.nested; "deep" past MAX_DEPTH), and master() of its commands. A
-    heredoc fed to python or node is scanned with that language's write patterns, one fed to a shell as commands."""
+    """(force, write, kill, opaque, master, burn): whether cmd force-pushes, writes a file through the shell, kills by
+    pattern, the kinds of what cannot be read (see heavy_guard.nested; "deep" past MAX_DEPTH), master() of its commands,
+    and whether it burns CPU. A heredoc fed to python or node is scanned with that language's write patterns, one fed to a
+    shell as commands."""
     opaque = []
     if depth > MAX_DEPTH:
-        return False, False, False, ["deep"], (None, None)
+        return False, False, False, ["deep"], (None, None), None
     found = list(walk(cmd, cwd, True, opaque))  # one pass for the rules
     force = any(force_push(w) for w, _ in found) or remote_force(found, cwd)
-    write, kill, mast = writes(cmd, cwd, found), kills(found), master(found)
+    write, kill, mast, burn = writes(cmd, cwd, found), kills(found), master(found), burns(cmd, found)
     for before, body in heredocs(cmd):
         if not INTERPRETER.search(before):
             continue
@@ -412,23 +447,238 @@ def scan(cmd, cwd, depth=0):
         elif kind == "node":
             write = write or bool(NODE_WRITES.search(body))
         elif kind == "shell":
-            f, wr, k, o, _ = scan(body, cwd, depth + 1)  # its force, kill, master and unreadable parts were read by walk above
-            force, write, kill, opaque = force or f, write or wr, kill or k, opaque + o
-    return force, write, kill, opaque, mast
+            f, wr, k, o, _, b = scan(body, cwd, depth + 1)  # its force, kill, master and unreadable parts were read by walk above
+            force, write, kill, opaque, burn = force or f, write or wr, kill or k, opaque + o, burn or b
+    return force, write, kill, opaque, mast, burn
+
+
+@functools.lru_cache(maxsize=1)
+def walked(cmd, cwd):
+    """walk(cmd, cwd, True) read once for the four tracker rules (a 280 KB command is read once, not four times)."""
+    return tuple(walk(cmd, cwd, True))
+
+
+CLIENTS = ("curl", "wget", "http", "https", "httpie", "xh", "xhs")  # programs whose command line holds the request
+CLI = ("jira", "acli")  # the Jira CLIs
+TRACKER_HOST = re.compile(r"(?i)atlassian\.net|api\.atlassian\.com|api\.linear\.app|/rest/api/")  # a cheap test for text
+URL = re.compile(r"(?:--url=)?(?:[A-Za-z][\w+.-]*://)?(?:[^/@?#\s]*@)?([^/:?#\s]*)(?::\d+)?(/[^?#]*)?")
+UNREADABLE = re.compile("[$`" + MASK + QMASK + "]")  # an expansion or substitution: what it holds is not known
+READ_METHODS = ("GET", "HEAD")
+BODY = ("-d", "--data", "--data-raw", "--data-binary", "--json")  # a Linear query is the one body that may be read
+OPTS = {  # the read-only options of each client: (without a value, with one); anything else on a tracker host is refused
+    "curl": ("-s -S -f -L -i -v -O -k -I -G --silent --show-error --fail --location --include --verbose --remote-name "
+             "--insecure --compressed --head --get".split(),
+             "-o -w -H -u -x -E -m -A -X --output --write-out --header --user --oauth2-bearer --cacert --capath --proxy --cert "
+             "--key --max-time --retry --connect-timeout --request --user-agent --url --data-urlencode".split()),
+    "wget": ("-q -S -v --quiet --server-response --verbose --no-check-certificate --spider".split(),
+             "-O -U -T -t --output-document --user --password --http-user --http-password --ca-certificate --certificate "
+             "--private-key --header --timeout --tries --user-agent --method".split()),
+    "httpie": ("-h --headers -b --body -v --verbose -F --follow --check-status -I --ignore-stdin -q --quiet -S --stream".split(),
+               "-p --print --pretty -s --style --timeout --verify -a --auth -A --auth-type --cert --cert-key --proxy "
+               "--max-redirects".split()),
+}
+STDIN_IN = re.compile(r"<|\|\s*(?:[\w=./-]+\s+)*(?:https?|httpie|xhs?)\b")  # httpie and xh send stdin as the body
+QUERY_ITEM = re.compile(r"[^=:@\s]+==(?!@).*|[\w-]+:(?![=@]).*", re.S)  # `q==x` and `Header:v`: the httpie items that read
+
+
+def aimed(a):
+    """"linear" or "jira" when the word a is a URL on a tracker host, else None. The host is lowercased and loses a trailing
+    dot; the path is unquoted and normalised (`/x/../rest`, `//rest`, `/%72est`) before it is judged. Confluence (`/wiki/` on
+    `*.atlassian.net`, `/ex/confluence/` on api.atlassian.com) is not a tracker. A host held in a variable counts when the
+    path holds `/rest/api/`."""
+    m = URL.match(a)
+    if m is None:  # cannot happen (every part of URL is optional); if it did, fail closed: judge it as a tracker
+        return "jira"
+    host = m.group(1).lower().rstrip(".")
+    path = posixpath.normpath(re.sub(r"/+", "/", unquote(m.group(2) or "/")))
+    if host == "api.linear.app":
+        return "linear"
+    if path == "/wiki" or path.startswith(("/wiki/", "/ex/confluence/")):
+        return None
+    if host.endswith(".atlassian.net") or host == "api.atlassian.com" or (UNREADABLE.search(host) and "/rest/" in path + "/"):
+        return "jira"
+    return None
+
+
+def graphql_query(body):
+    """Whether body, a literal string, is a GraphQL QUERY: raw, or JSON with a `query` string. After `\\uXXXX` escapes are
+    decoded, whitespace, commas and comments are skipped; the document must then start with `{` (an anonymous query) or the
+    keyword `query`. `mutation` (or subscription, fragment, anything else) first, a body that is not readable (`@file`, `@-`,
+    a `$` or backtick or a substitution) or that is JSON with an operationName, a list or no query string, is not a query.
+    `mutation` inside a string or an argument does not count: only the keyword that starts the document."""
+    if body.startswith("@") or UNREADABLE.search(body):  # known false refusal: a query with $variables (quotes are not in the words)
+        return False
+    try:
+        j = json.loads(body)
+    except ValueError:
+        j = None
+    if j is not None:
+        if not isinstance(j, dict) or not isinstance(j.get("query"), str) or j.get("operationName"):
+            return False
+        doc = j["query"]
+    else:
+        doc = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), body)
+        if re.match(r"\s*\{\s*\"", doc):  # JSON that does not parse: not guessed
+            return False
+    doc = re.sub(r"\A(?:[\s,]|#[^\n\r]*)*", "", doc)
+    return doc.startswith("{") or re.match(r"query(?![\w])", doc) is not None
+
+
+def plain_read(args, kind, linear):
+    """Whether args (the words of a client aimed at a tracker) read only. An ALLOW-LIST: every option is in OPTS (a combined
+    short flag counts when every letter is), the method is GET or HEAD, there is no body (no data, form, upload, json or raw
+    option, no httpie data item, no @file), `--data-urlencode` only with -G, and no word is an expansion that could hide an
+    option. On Linear's API only, curl may POST a body (-d, --data, --data-raw, --data-binary, --json) that is a literal
+    GraphQL query (see graphql_query). kind: curl, wget or httpie (http, https, xh, xhs share one shape)."""
+    flags, values = OPTS[kind]
+    if linear and kind == "curl":
+        values = values + list(BODY)
+    pos, bodies, st = [], [], {"post": False, "urlenc": False, "get": False}
+
+    def take(opt, v):  # whether option opt may carry value v
+        if opt in ("-X", "--request", "--method"):
+            if v.upper() == "POST" and linear and kind == "curl":
+                st["post"] = True
+                return True
+            return v.upper() in READ_METHODS
+        if opt in BODY:
+            bodies.append(v)
+        elif opt == "--data-urlencode":
+            st["urlenc"] = True
+            return re.match(r"[^=]*@", v) is None  # `@file` and `name@file` read a file
+        elif opt in ("-H", "--header"):
+            return not v.startswith("@")
+        return True
+
+    i = 0
+    while i < len(args):
+        a, i = args[i], i + 1
+        if a == "--":
+            pos += args[i:]
+            break
+        if a.startswith("--"):
+            name, eq, v = a.partition("=")
+            if name in flags and not eq:
+                st["get"] = st["get"] or name == "--get"
+            elif name in values:
+                if not eq:
+                    v, i = (args[i], i + 1) if i < len(args) else (None, i)
+                if v is None or not take(name, v):
+                    return False
+            else:
+                return False
+        elif a.startswith("-") and len(a) > 1:
+            for j in range(1, len(a)):
+                o = "-" + a[j]
+                if o in flags:
+                    st["get"] = st["get"] or o == "-G"
+                elif o in values:
+                    v = a[j + 1:]
+                    if not v:
+                        v, i = (args[i], i + 1) if i < len(args) else (None, i)
+                    if v is None or not take(o, v):
+                        return False
+                    break
+                else:
+                    return False
+        else:
+            pos.append(a)
+    if st["urlenc"] and not st["get"]:
+        return False
+    if kind == "httpie":  # [METHOD] URL [item...]: only `q==x` and `Header:v` read
+        if len(pos) > 1 and re.fullmatch(r"[A-Za-z]+", pos[0]) and pos.pop(0).upper() not in READ_METHODS:
+            return False
+        return all(QUERY_ITEM.fullmatch(x) for x in pos[1:])
+    if any(not aimed(p) and UNREADABLE.search(p) for p in pos):  # `$OPTS`, `"$@"`: could carry -X or -d
+        return False
+    if st["post"] or bodies:
+        return bool(bodies) and all(graphql_query(b) for b in bodies)
+    return True
+
+
+def eval_xargs(text, depth=0):
+    """Whether text runs `eval`, or `xargs` whose program is one of CLIENTS, jira or acli (read through `bash -c`, `eval` and
+    `xargs` texts and `$( )` bodies, as shell_strings does); what they run cannot be read. Too deep: yes."""
+    if depth > MAX_DEPTH:
+        return True
+    clean, bodies = extract(prep(text))
+    for w, prev in stream(clean, True):
+        if w in ("(", ")"):
+            continue
+        b = base(w[0])
+        if b == "eval" or (b == "xargs" and w[after_options(w, XARGS_VALUE):][:1] and
+                           base(w[after_options(w, XARGS_VALUE):][0]) in CLIENTS + CLI):
+            return True
+        if any(eval_xargs(s, depth + 1) for s in nested(w, prev, False)[0]):
+            return True
+    return any(eval_xargs(b, depth + 1) for b in bodies)
+
+
+def jira_cli_write(b, args):
+    """Whether a Jira CLI command is not a plain read. An ALLOW-LIST: the verb must be one of JIRA_READS, or there is none
+    (`jira --help`). The words are the non-flag ones that do not directly follow a flag (a flag's value: `-p ABC`, `--fields
+    comment`). For `jira`, the verb is the first word, or the second after a noun (`jira issue list`, `jira ls`); for `acli`,
+    the second word after `jira` (`acli jira workitem view`). Any other verb (create, transition, close, take, mv, rm...) is refused."""
+    if b == "acli":
+        if "jira" not in args:
+            return False
+        args = args[args.index("jira") + 1:]
+    words = [a for i, a in enumerate(args) if not a.startswith("-") and not (i and args[i - 1].startswith("-") and "=" not in args[i - 1])]
+    if b == "acli":
+        words = words[1:2]
+    elif words[:1] and words[0] in JIRA_NOUNS:
+        words = words[1:2]
+    else:
+        words = words[:1]
+    return bool(words) and words[0] not in JIRA_READS
+
+
+def tracker_write(cmd, cwd):
+    """Whether cmd is a tracker write, or a tracker call the guard cannot read. It judges ONLY simple commands whose program is
+    curl, wget, http, xh (https, xhs, httpie), jira or acli: git, rg, echo and the like that merely name a tracker host are
+    not judged. A client aimed at a tracker host (see aimed) passes only as a plain read (see plain_read); `eval`, and
+    `xargs` of one of those programs, with a tracker host in the command, fail closed. The refusal text is linear_guard's."""
+    if TRACKER_HOST.search(cmd) and eval_xargs(cmd):
+        return True
+    for w, _ in walked(cmd, cwd):
+        b = base(w[0])
+        if b in CLI:
+            if jira_cli_write(b, w[1:]):
+                return True
+        elif b in CLIENTS:
+            hosts = {aimed(a) for a in w[1:]} - {None}
+            kind = b if b in ("curl", "wget") else "httpie"
+            # a tracker host in the command and an expansion in a client word: the host may be built from it, so judge it too
+            hidden = TRACKER_HOST.search(cmd) and any(UNREADABLE.search(a) for a in w[1:])
+            if (hosts or hidden) and (not plain_read(w[1:], kind, hosts == {"linear"}) or (kind == "httpie" and STDIN_IN.search(unquoted(cmd)))):
+                return True
+    return False
+
+
+def names_tracker(cmd):
+    """Whether cmd names a tracker host, jira or acli (a cheap text test, for the error paths)."""
+    return TRACKER_HOST.search(cmd) is not None or re.search(r"\b(?:jira|acli)\b", cmd) is not None
 
 
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None. The level is read last, and only when there is something a level decides."""
     if too_long(cmd) and level(cwd):  # at L0 to L3 (no level: read as before)
         return TOO_LONG
-    force, write, kill, opaque, (tail, switch) = scan(cmd, cwd)
+    force, write, kill, opaque, (tail, switch), burn = scan(cmd, cwd)
     if force:
         return FORCE
     if kill:
         return kill
-    if not (write or opaque or tail or switch):
+    try:
+        tracker = tracker_write(cmd, cwd)
+    except Exception as e:  # fail closed: a level session does not send what the guard could not read
+        print(f"shell_guard: {type(e).__name__}: {e}; refusing a tracker call at L1-L3", file=sys.stderr)
+        tracker = names_tracker(cmd)
+    if not (write or opaque or tail or switch or burn or tracker):
         return None
     lv = level(cwd)
+    if burn and lv:
+        return burn
     if write and lv:
         return WRITE
     if lv and lv["level"] in ("L2", "L3"):
@@ -438,18 +688,23 @@ def judge(cmd, cwd):
             return MASTER + STATE_TAIL
     if opaque and lv and lv["level"] in ("L2", "L3"):
         return PLAIN["deep" if "deep" in opaque else opaque[0]]
+    if tracker and lv and lv["level"] != "L0":
+        return DENY
     return None
 
 
 def main():
+    cmd = None
     try:
         data = json.load(sys.stdin)
         if data.get("tool_name") != "Bash":
             return
-        reason = judge(data["tool_input"]["command"], data.get("cwd") or os.getcwd())
-    except Exception as e:  # fail open
-        print(f"shell_guard: {type(e).__name__}: {e}; allowing", file=sys.stderr)
-        return
+        cmd = data["tool_input"]["command"]
+        reason = judge(cmd, data.get("cwd") or os.getcwd())
+    except Exception as e:  # fail open, except a command that names a tracker in an L1-L3 session (scan or level crashed)
+        closed = isinstance(cmd, str) and names_tracker(cmd) and in_level()
+        print(f"shell_guard: {type(e).__name__}: {e}; {'refusing a tracker call at L1-L3' if closed else 'allowing'}", file=sys.stderr)
+        reason = DENY if closed else None
     if reason:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                  "permissionDecisionReason": reason}}))

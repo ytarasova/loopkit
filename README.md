@@ -261,7 +261,7 @@ A subagent's call is refused like any other. Any error inside the hook allows th
 
 ### Shell guard
 
-`hooks/shell_guard.py`, with `hooks/level.py`. Before every Bash command it applies three rules (force-push, pattern kills, and shell writes in a level session), and says why it refused.
+`hooks/shell_guard.py`, with `hooks/level.py`. Before every Bash command it applies four rules (force-push, pattern kills, shell writes in a level session, and a GraphQL mutation to `api.linear.app` at L1-L3; see Linear guard), and says why it refused.
 It reads the command with the heavy guard's reader (`hooks/heavy_guard.py`, imported), so quoted text, a comment and a
 heredoc body are data, and `$( )`, backticks, `bash -c`, `env`/`nice`/`timeout` wrappers, `cd X &&`, `git -C dir`,
 `git -c k=v` and the full path of `git` are read through.
@@ -436,13 +436,40 @@ writes nothing, not even a `.pyc`. Tests: `python3 -m unittest tests/test_code_e
 ### Linear guard
 
 `hooks/linear_guard.py`, with `hooks/level.py`. In an L1, L2 or L3 session, in the main thread and in subagents alike, a
-Linear write goes to the L0 first, so the hook refuses it and says how to send it (`ade send chief-of-staff "linear: ..."`). A
-tool whose name holds `linear` (case ignored) passes only when it is a read: the first word of the part after the last `__`
+tracker write (Linear or Jira) goes to the L0 first, so the hook refuses it and says how to send it (SendMessage to the
+chief-of-staff, found with ListAgents: `"jira: <what, why, parent, owner, source>"`; `"linear: …"` is still accepted). The
+tracker names are one tuple (`TRACKERS`) at the top of `hooks/linear_guard.py`, code and not settings: this guard has no
+settings file.
+
+**Jira (MCP).** A tool of a server whose name holds the word `jira` (all its tools), or `atlassian` (only tools whose own
+name holds `jira`: Confluence tools are not tracker writes), passes only when it is a read: the first verb word (after a
+leading `jira`, as in `jira_get_issue`) is `get`, `list`, `search`, `lookup`, `fetch`, `whoami` or `extract`. `createJiraIssue`,
+`editJiraIssue`, `transitionJiraIssue`, `addCommentToJiraIssue`, `addWorklogToJiraIssue`, `createIssueLink`... are refused.
+`hooks/shell_guard.py` refuses, at L1-L3, a Jira CLI write (`acli jira <noun> create|edit|update|transition|comment|assign|
+link|unlink|delete|clone|move|add|remove|worklog`, or `jira issue|epic|sprint` with such a verb; the first non-flag words
+are read, so a flag with a value before them hides it) and a Jira REST write through `curl`, `wget`, `http`, `xh`: a host
+ending in `.atlassian.net`, path `/rest/...`, with POST, PUT, PATCH or DELETE, or a body (`-d`, `--data*`, `--json`, `-F`,
+`--post-data`, httpie items) and no explicit GET (`-X GET`, `-G`). A GET passes.
+
+**Linear.** A Linear tool is `mcp__<server>__<tool>` whose
+server names Linear: the server, split on `_`, `-` or `.`, holds the word `linear` (`claude_ai_Linear`,
+`plugin_linear_linear`, `linear-server`). `linear` in the tool part (`update_linear_regression`) or inside a word
+(`nonlinear`) is not Linear. A Linear tool passes only when it is a read: the first word of the part after the last `__`
 (camelCase and non-alphanumerics split) is `get`, `list`, `search`, `whoami` or `extract`.
 Every other Linear tool is refused (`save_issue`, `share_issue`, `merge_diff`, `mark_notification`, ...), so a new write
 verb cannot slip through, and a verb in the server's name does not matter. L0, and a session with no level, are untouched.
-The hook runs on tools matching `mcp__.*[Ll][Ii][Nn][Ee][Aa][Rr].*`; it does not see Linear writes made through Bash
-(`curl`, a CLI) or another connector. Any error inside it allows the call (one line on stderr). Tests: `python3 -m unittest tests/test_linear_guard.py`.
+The hook runs on tools matching `mcp__(?:(?!__).)*(?:[Ll][Ii][Nn][Ee][Aa][Rr]|[Jj][Ii][Rr][Aa]|[Aa][Tt][Ll][Aa][Ss][Ss][Ii][Aa][Nn])(?:(?!__).)*__.*`
+(a tracker name in the server part, which ends at the first `__`). A Linear write made through Bash is caught by `hooks/shell_guard.py`, at L1-L3, with the same
+refusal: `curl`, `wget`, `http`, `https`, `xh`, or `python`/`node` code with `requests`, `fetch` or `urllib`, that holds
+`api.linear.app` and the word `mutation` (case ignored), in the command, in a heredoc fed to it, or in a `-d @file` /
+`--data-binary @file` file (a regular file under 64 KB; a missing or unreadable one is not refused). A query passes. A `curl`, `wget`,
+`http`, `https` or `xh` command that names `atlassian.net` or `api.linear.app` and holds, in the parts that decide a
+write, what the guard cannot read is refused too: it fails closed. Those parts are a method value (`-X`, `--request`,
+`--method`) that is not a plain word, a data option (`-d`, `--data*`, `--json`, `-F`, `--form*`, `-T`, `--upload-file`,
+`--post-data`) whose value holds a `$` or backtick, a `-K` config file, a whole argument that is an expansion (`$OPTS`, `"$@"`,
+`${A[@]}`) other than the value of `-u`, `-H` or another credentials or header option, and `eval` or `xargs`. A `$` inside the
+URL, `-u` or a header is a read and passes. A Linear CLI or another connector is not seen. Any other error inside the hooks allows the call (one line on stderr). Tests:
+`python3 -m unittest tests/test_linear_guard.py tests/test_shell_guard.py`.
 
 ### Repo skills win
 
@@ -544,6 +571,11 @@ Install nothing extra: update the plugin and reload. Tests: `claude plugin test 
 From this repo, `python3 skills/write-goal/scripts/test_goal_kit.py` checks the
 scripts and `python3 tests/test_heavy.py` the heavy-check lock; CI runs both on Python 3.10 and 3.14 on every PR and push to main, and gitleaks over each PR's commits and each push to main.
 
+Type checks, run before the tests (CI runs both in its `typecheck` job): `uvx pyright@1.1.414` (basic mode, the Python the
+kit ships; `pyrightconfig.json`) and `npx -y -p typescript@7.0.2 tsc --noEmit -p .` (`hooks/hive.ts` and its test, strict,
+`tsconfig.json`; the engine's own types are `any` stand-ins in `.github/typecheck/claude-code.d.ts`, so calls into the
+engine are not checked). A finding that is a false positive gets a targeted `# pyright: ignore[rule]` with the reason.
+
 This repo is public, so a privacy gate (`.github/workflows/privacy.yml`) fails any PR whose diff adds a line
 with a home-directory path, an internal repo or company name, a tracker issue id or a personal handle (the
 patterns are in `.github/privacy/patterns.txt`; only added lines count, and the repo's own name is allowed).
@@ -617,6 +649,13 @@ revert PR, and the next release reuses N, because N is the highest tag plus one:
 
 If the red was a flaky check rather than a bad change, judge it and tag the untagged commit with
 `python3 scripts/release.py --post-merge publish --sha <the version commit>` instead.
+
+The L2 holds a PR back with a label: `gh pr edit <n> --add-label hold`, and lets it go with `--remove-label hold`. Before
+its first `git fetch`, and again right before the merge, `release.py <n>` reads the PR's labels (with a timeout) and
+refuses on `hold`, in any case (`PR #<n> is on hold: ask the L2`, exit 1), or when the labels cannot be read (`PR #<n>:
+cannot read its labels, so it may be on hold: ask the L2`). `--dry-run` prints `hold: yes|no|unknown` and goes on;
+`--post-merge` and the resume of a merged PR never read labels.
+An L3 never removes `hold`: that is a rule, not a guard, and the PR's timeline shows who did.
 
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
 `molten-validate`, both MIT.

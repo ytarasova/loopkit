@@ -2,6 +2,109 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.76
+
+The tracker guard covers Linear and Jira (MCP, CLI and REST through Bash) at L1-L3: a tracker write goes to the L0 first, and a call to a tracker host passes only as a plain read.
+
+| Change | Where |
+| --- | --- |
+| A Linear tool is `mcp__<server>__<tool>` whose server name holds `linear` anywhere, as before (`mylinear`, `linearapp`). `linear` only in the tool part (`mcp__foo__update_linear_regression`) is not a Linear write: a tool on another server is not one. The hook matcher covers the `linear`, `jira` and `atlassian` servers. | `hooks/linear_guard.py`, `hooks/hooks.json` |
+| Jira MCP: on a server named `jira` (whole word) or holding `atlassian`, EVERY tool goes through the read list (get, list, search, lookup, fetch, download, whoami, extract; `batch_<verb>` reads the verb after `batch`; a leading `jira` or `confluence` is skipped), so `createIssueLink`, `createConfluencePage`, `confluence_delete_page` and `confluence_add_comment` are refused, `getConfluencePage` and `jira_download_attachments` pass; `atlassianUserInfo` is a read. An internal error is refused at L1-L3 (one stderr line), allowed at L0 and with no level. | `hooks/linear_guard.py` |
+| The refusal names SendMessage and ListAgents, not `ade send`, and the `jira: <what, why, parent, owner, source>` prefix (`linear: …` still accepted). The skills that say where a tracker write goes say the same. | `hooks/linear_guard.py`, `README.md`, `skills/orchestrate/SKILL.md`, `skills/supervise/SKILL.md` |
+| Bash: only simple commands of `curl`, `wget`, `http`, `https`, `xh` (`xhs`, `httpie`), `jira` and `acli` are judged; `git`, `rg`, `echo` and the like that name a tracker host are not. A client aimed at `*.atlassian.net`, `api.atlassian.com` or `api.linear.app` passes only as a plain GET/HEAD, with no body and only read-only options (an allow-list; combined short flags, `--expand-data`, httpie bodies, `@file`, a stdin pipe into httpie and unknown options are refused); `-G --data-urlencode` is a read. The host and path are normalised first (`..`, `//`, `%72`, a trailing dot, case); Confluence under `/wiki/` is not a tracker. A client word holding `$` or a backtick in a command that names a tracker host is judged the same way, and a host holding `$` with `/rest/` in the path is Jira. `eval`, and `xargs` of those programs, with a tracker host in the command fail closed. | `hooks/shell_guard.py` |
+| On `api.linear.app`, curl may POST a literal GraphQL query: after `\uXXXX` escapes, whitespace, commas and comments (a comment ends at a newline or a CR), the document must start with `{` or `query`. A mutation, a fragment first, an `operationName`, a body holding `$` or a backtick, and a body it cannot read (`@file`, `@-`, a pipe) are refused; `mutation` inside a string or argument does not count. | `hooks/shell_guard.py` |
+| Jira CLIs: an allow-list of read verbs (view, show, list, ls, search, me, open, serverinfo, version, help). The verb is the first word, or the second after a noun (`jira issue list`); a word right after a flag is that flag's value, not a verb. Any other verb is refused (`jira -p ABC issue create`, go-jira `jira create`, `jira close`, `jira mv`, `acli jira project create`). | `hooks/shell_guard.py` |
+| A crash of the scan, of the level lookup or of the tracker rule, on a command naming a tracker host, `jira` or `acli`, is refused at L1-L3; other commands are allowed on a crash as before. | `hooks/shell_guard.py` |
+| The adopt constitution and skill, `references/tracking.md` and the brief template ask for the repo's current period (a sprint, or a week label where one is used); no week label is required. The `tracker.week_label` key is unchanged and optional. | `skills/adopt/CONSTITUTION.md`, `skills/adopt/SKILL.md`, `skills/write-goal/references/tracking.md`, `skills/write-goal/templates/brief.md`, `skills/write-goal/scripts/test_goal_kit.py` |
+| The privacy gate refuses any tracker id shaped like `KEY-n` (capitals, a dash, digits) in an added line or path, not only the named prefixes; `UTF-8`, `SHA-256`, `ISO-8601`, `ABC-123` and the like pass. | `.github/privacy/patterns.txt`, `.github/privacy/test_check.py` |
+| Known gaps: python, node, bun and deno clients, `gh api graphql` and python urllib are not read; a heredoc body or stdin pipe is not read (httpie through `{ }`, `( )`, `\|&`, `bash -c`); `stdbuf` and `source <(...)` wrappers; client config through the environment or `~/.curlrc`; Confluence REST create; servers like `JiraCloud`. Known false refusals: a Linear query with `$variables`, `curl -G -d`, an option off the read list. | `hooks/shell_guard.py`, `hooks/linear_guard.py` |
+
+| Change | Where |
+| --- | --- |
+| A `plugin` CI job runs `claude plugin test .` (every `*.test.ts`, today `hooks/hive.test.ts`) and `claude plugin validate .` with the CLI pinned to an exact version; it needs no login or key. | `.github/workflows/ci.yml` |
+| A kit test fails when a hook command in `hooks/hooks.json` (or `plugin.json`) or a listed module names a file that does not exist. | `skills/write-goal/scripts/test_goal_kit.py` |
+| write-goal says a repo that ships a mod runs `claude plugin test .` and `claude plugin validate .` before its tests. | `skills/write-goal/SKILL.md` |
+
+Upgrading: nothing to change.
+
+### Upgrading from 0.14.68
+
+Nothing to change.
+
+## 0.14.75
+
+`check-pr.py` accepts a gemini model as a reviewer: only `gemini-4-neon-xhigh`.
+
+| Change | Where |
+| --- | --- |
+| A Review line, the Self-review line and the Owner read line may name a gemini model, only `gemini-4-neon-xhigh`, as a whole token, at every risk level. R2's Review accepts opus, fable or `gemini-4-neon-xhigh`. Any other gemini name or level (`gemini-cli`, `gemini-4-neon-high`, `gemini-4-neon-xhigh/low`) is refused. The refusal messages name the accepted form. | `skills/write-goal/scripts/check-pr.py`, `skills/write-goal/SKILL.md`, `skills/write-goal/references/evidence.md` |
+
+## 0.14.74
+
+`check-pr.py` reads only the changed lines of a docs file against `risk_r2_diff`, so one edited entry no longer reads R2 because an unchanged line of its section matches.
+
+| Change | Where |
+| --- | --- |
+| In a file matched by `not_code` or under `plans_dir`, `risk_r2_diff` is matched against the added and removed lines only, not the context lines `git diff -W` pulls in. Every other file keeps the whole hunk, so a change inside a risky function is still R2. | `skills/write-goal/scripts/check-pr.py`, `skills/write-goal/SKILL.md` |
+| A test: a docs edit beside a matching unchanged heading reads R1, a docs edit whose own line matches is R2, a code edit inside a matching function is R2. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+Upgrading: a docs-only PR that was graded R2 only because an unchanged line near its edit matched a `risk_r2_diff` pattern may now claim R0 or R1. Nothing else changes.
+
+## 0.14.73
+
+Messages between sessions carry only merges, blockers, decisions and rulings, each naming the ETA of every open item.
+
+`release.py <n>` refuses a PR the project orchestrator (L2) has labelled `hold`.
+
+| Change | Where |
+| --- | --- |
+| Before anything else (before its first `git fetch`, the checks wait and the merge), `release.py <n>` reads the PR's labels, and reads them again right before `gh pr merge`: `hold` (any case) refuses with `PR #<n> is on hold: ask the L2`; labels it cannot read refuse with `PR #<n>: cannot read its labels, so it may be on hold: ask the L2`. `--dry-run` prints `hold: yes|no|unknown` and goes on; `--post-merge` and the resume of a merged PR never read labels. The L2 sets and clears `hold`; an L3 never removes it. | `scripts/release.py`, `README.md` ("Releasing"), `tests/test_release.py` |
+
+| Change | Where |
+| --- | --- |
+| `ruff check .` runs the bug-finding rules (pyflakes F and syntax errors E9) locally in about 0.2 s and in CI's new `lint` job, ruff pinned to 0.15.20. `ruff.toml` sets the rules and target py310. The seven findings it had (two unused imports, three f-strings with no placeholder, two unused variables) are fixed. | `ruff.toml`, `.github/workflows/ci.yml`, `skills/write-goal/SKILL.md`, `scripts/release.py`, `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/test_goal_kit.py`, `tests/test_heavy.py`, `tests/test_release.py` |
+
+Upgrading: nothing to change. A repo with its own copy of the kit may add `ruff check .` to its checks.
+
+| Change | Where |
+| --- | --- |
+| The ruff line moves into the write-goal checks block, so SKILL.md is back to 500 lines and the skill split test passes on main again. | `skills/write-goal/SKILL.md` |
+| The five scan timing bounds in kit_flow_test go from 3 s to 10 s CPU until a ratio test replaces them. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+Upgrading: nothing to change.
+
+## 0.14.72
+
+| Change | Where |
+| --- | --- |
+| In an L0-L3 session (a session with no level is untouched) the shell guard refuses a Bash command with `no CPU burners: fake slowness in the test; to answer a prompt, use the installer's -y, or printf 'y\n' \|` when a command it runs is `yes`, `stress` or `stress-ng` (or a path ending in one), or when it has a `while true`, `while :` or `until false` loop and no `sleep` word anywhere in the command (a literal text check). `yes \| installer` is refused too. | `hooks/shell_guard.py`, `tests/test_shell_guard.py` |
+
+`heavy` picks its lock per repo, so no session has to remember `HEAVY_LOCK`.
+
+| Change | Where |
+| --- | --- |
+| `lock=<name>` on a `[repo <path>]` header of the default base's checks file (beside `cap=`, either order) gives that repo its own lock: slots, queue, log and checks (so caps) are `<dir of the default base>/<name>.*`. `HEAVY_LOCK` still wins; a name that is not a plain file name is ignored with one stderr line. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+| The heavy guard ignores a trailing `lock=<name>` like `cap=<n>`. | `hooks/heavy_guard.py`, `tests/test_heavy_guard.py` |
+
+`bin/heavy`'s job log line gains two columns before the command, so lock wait can be summed per repo.
+
+| Change | Where |
+| --- | --- |
+| The log line gains the enqueue time (UTC ISO) and the wait in whole seconds before the command. Order: who, start, elapsed, rc, load, cap-kill, enqueue, wait, command; `heavy status`'s "last cap hit" reads the new command column. A job that queued also prints `heavy: acquired HH:MM:SS (waited Ns)` on stderr. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+
+A type check, in the local loop and in CI.
+
+| Change | Where |
+| --- | --- |
+| `uvx pyright@1.1.414` (basic mode, Python 3.10) over the kit's Python, and `tsc --noEmit` (strict) over `hooks/hive.ts` and its test; the engine's own types are `any` stand-ins, so calls into the engine are not checked. A `typecheck` job in CI runs both. | `pyrightconfig.json`, `tsconfig.json`, `.github/typecheck/claude-code.d.ts`, `.github/workflows/ci.yml`, `README.md` |
+| The 109 basic-mode findings are cleared: type-only edits, targeted `# pyright: ignore[rule]` with a reason, and per-file rule switches in tests where a failed match raises and fails the test. | the Python scripts and `tests/` |
+
+Upgrading: nothing to change. A repo with its own copy of the kit may add the same two commands to its CI.
+
+### Upgrading from 0.14.71
+
+The heavy log line has two new fields before the command (enqueue time, wait seconds): a reader that took the command from field 7 now reads field 9.
+
 ## 0.14.71
 
 A released section now holds the whole change note: it lost its first lines when a note quoted scriv's own marker, and ran into the next heading.

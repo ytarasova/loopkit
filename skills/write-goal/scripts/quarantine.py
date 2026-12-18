@@ -41,7 +41,7 @@ def read(path: str) -> list:
             try:
                 if len(fields) != 5 or not all(fields):
                     raise ValueError
-                day(fields[3]), day(fields[4])
+                day(fields[3]), day(fields[4])  # pyright: ignore[reportUnusedExpression]  # each call only checks its date, or raises
             except ValueError:
                 fields = None
             out.append((n, line, fields))

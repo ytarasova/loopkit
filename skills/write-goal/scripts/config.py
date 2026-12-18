@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-KIT = "0.14.71"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
+KIT = "0.14.76"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
 
 
 def session_name(s: str) -> bool:
@@ -97,7 +97,7 @@ def load() -> dict:
             bad.append(f"test_commands has {rx!r}, which is not a regex: {e}")
     for rx in cfg["risk_r2_diff"] if isinstance(cfg["risk_r2_diff"], list) else []:
         try:
-            re.compile(rx)
+            re.compile(rx)  # pyright: ignore[reportCallIssue, reportArgumentType]  # a non-string raises TypeError, caught below
         except (re.error, TypeError) as e:
             bad.append(f"risk_r2_diff has {rx!r}, which is not a regex: {e}")
     if not isinstance(cfg["lessons"], str) or not cfg["lessons"].strip():

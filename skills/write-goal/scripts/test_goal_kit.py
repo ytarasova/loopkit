@@ -8,6 +8,8 @@ evidence and a signal, and fails one missing either, with a link alone, with a l
 changes and no screenshot.
 """
 
+# A failed match or lookup raises in a test, which fails it: the Optional rules would only add asserts.
+# pyright: reportOptionalMemberAccess=false
 import contextlib
 import datetime
 import glob
@@ -140,7 +142,7 @@ def risk_pr_test() -> None:
             return subprocess.run(["git", "-C", repo, *a], check=True, capture_output=True, text=True).stdout.strip()
 
         def put(name: str, text: str | bytes) -> None:
-            with open(f"{repo}/{name}", "wb" if isinstance(text, bytes) else "w", **({} if isinstance(text, bytes) else {"newline": ""})) as f:
+            with open(f"{repo}/{name}", "wb" if isinstance(text, bytes) else "w", **({} if isinstance(text, bytes) else {"newline": ""})) as f:  # pyright: ignore[reportCallIssue, reportArgumentType]  # the mode picks the kwargs: pyright cannot follow it
                 f.write(text)
         subprocess.run(["git", "init", "-q", "--bare", bare], check=True)
         g("init", "-q", "-b", "main")
@@ -150,6 +152,8 @@ def risk_pr_test() -> None:
         sh = "cmd_a() {\n  echo a\n}\ncmd_b() {\n  echo b\n}\n"
         put("src/a.py", py)
         put("src/ops.sh", sh)
+        doc = "## Danger zone\n\n- one: a\n- two: b\n- three: c\n"
+        put("src/d.md", doc)
         put("src/big.txt", "".join(f"{i}\n" for i in range(100)))
         g("add", "src")
         g("commit", "-qm", "base")
@@ -243,21 +247,32 @@ def risk_pr_test() -> None:
         os.makedirs(f"{repo}/.claude", exist_ok=True)
         # risk_r2_diff: every line of the hunk (git diff -W), so the enclosing function counts
         at(a_py=py.replace("x = 1", "x = 2"))
-        out = chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]})
+        mdc = {"not_code": ["\\.md$"]}  # chk's default not_code "" matches every file: a code file needs a real list
+        out = chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"], **mdc})
         assert 'changes src/a.py, whose hunk holds "def close_session(s):" matching risk_r2_diff "close_session"' in out, out
         at(a_py=py.replace("y = 1", "y = 2"))
         # a change in `other` only: the -W hunk header names close_session, but the hunk's own lines do not: not R2
-        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]}).strip() == "ok"  # the @@ header is never matched
-        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["no_such_name"]}).strip() == "ok"
+        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"], **mdc}).strip() == "ok"  # the @@ header is never matched
+        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["no_such_name"], **mdc}).strip() == "ok"
         at(a_py=py.replace("x = 1", "x = 2"))  # the def line is a context line, its prefix stripped: `^` anchors
-        assert "matching risk_r2_diff" in chk("Risk: R1 because x", base, {"risk_r2_diff": ["^def close_session"]})
+        assert "matching risk_r2_diff" in chk("Risk: R1 because x", base, {"risk_r2_diff": ["^def close_session"], **mdc})
         at(a_py=py.replace("y = 1", "y = 2\n    DROP_TABLE(users)"))
         out = chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
         assert "src/a.py" in out and "DROP_TABLE(users)" in out and 'risk_r2_diff "DROP_TABLE"' in out, out
         at(ops_sh=sh.replace("echo a", "echo A").replace("echo b", "echo B"))  # one hunk over both functions
-        out = chk("Risk: R1 because x", base, {"risk_r2_diff": [r"^cmd_b\(\)"]})
+        out = chk("Risk: R1 because x", base, {"risk_r2_diff": [r"^cmd_b\(\)"], **mdc})
         assert "src/ops.sh" in out and "cmd_b() {" in out, out
         assert chk("Risk: R2 because x", base, {"risk_r2_diff": [r"^cmd_b\(\)"]}).strip() == "ok"
+        # a docs (not_code) file reads only its changed lines: an unchanged matching heading is context, not the change
+        dm = {"risk_r2_diff": ["Danger"], **mdc}
+        at(d_md=doc.replace("b\n", "B\n"))
+        assert chk("Risk: R1 because x", base, dm).strip() == "ok"
+        at(d_md=doc.replace("b\n", "Danger B\n"))  # its own changed line matches: still R2
+        assert "src/d.md" in chk("Risk: R1 because x", base, dm)
+        at(d_md=doc.replace("b\n", "B\n"))  # the same docs edit in a repo where .md is code: context counts again
+        assert "src/d.md" in chk("Risk: R1 because x", base, {"risk_r2_diff": ["Danger"], "not_code": ["\\.txt$"]})
+        # a file under plans_dir is text too: its unchanged matching line is context only
+        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["Danger"], "not_code": ["\\.txt$"], "plans_dir": "src"}).strip() == "ok"
         # a path git quotes (non-ASCII, tab, quote), one holding " b/", and a binary file are still read
         for name in ("0\u00e9.sh", 'q"t\tab.sh'):  # sorts before a.py: first in the diff
             at(a_py=py.replace("x = 1", "x = 2"), extra={name: "DROP_TABLE\n"})
@@ -290,7 +305,7 @@ def risk_pr_test() -> None:
         at(extra={"a\rb.sh": "x\n"})
         assert "changes src/a\rb.sh, which matches" in chk("Risk: R0 because x", quick, {"risk_r2": ["src/a\rb.sh"]})
         # R2 names opus or fable in its Review
-        assert "naming opus or fable" in chk("Risk: R2 because x", base.replace("opus", "sonnet"))
+        assert "naming opus, fable or gemini-4-neon-xhigh" in chk("Risk: R2 because x", base.replace("opus", "sonnet"))
         assert chk("Risk: R2 because x", base.replace("opus", "fable")).strip() == "ok"
         # a PR: the head and its base are fetched and diffed; an unfetchable one fails, never passes
         head = at(ops_sh=sh.replace("echo a", "echo A"))
@@ -603,7 +618,7 @@ def land_stack_test() -> None:
             st["prs"]["5"].pop(key); save(st)
         # A run on a body edit replaces the failed run on the push before it: the newest run of each check decides.
         spec = importlib.util.spec_from_file_location("land_stack", os.path.join(HERE, "land-stack.py"))
-        ls = importlib.util.module_from_spec(spec); spec.loader.exec_module(ls)
+        ls = importlib.util.module_from_spec(spec); spec.loader.exec_module(ls)  # pyright: ignore[reportArgumentType]  # the file exists, so the spec does
         runs = [{"workflowName": "check-pr", "name": "check-pr", "conclusion": "FAILURE", "startedAt": "2026-01-01T10:00:00Z"},
                 {"workflowName": "check-pr", "name": "check-pr", "conclusion": "SUCCESS", "startedAt": "2026-01-01T10:05:00Z"},
                 {"workflowName": "ci", "name": "check-pr", "conclusion": "FAILURE", "startedAt": "2026-01-01T09:00:00Z"}]
@@ -1444,7 +1459,7 @@ def plan_eta_test() -> None:
         assert "has no ETA" in new(progress=with_line("soon"))
         assert "ETA" not in new(progress=with_line(f"2999-01-01 09:00 {zone}"))
         utc = new(progress=with_line("2999-01-01 09:00 UTC"))
-        assert f"Plan 1's ETA is in UTC (2999-01-01 09:00 UTC): the owner reads it in their local time, labelled with its zone as date +%Z prints it on their machine" in utc, utc
+        assert "Plan 1's ETA is in UTC (2999-01-01 09:00 UTC): the owner reads it in their local time, labelled with its zone as date +%Z prints it on their machine" in utc, utc
         past = new(progress=with_line(f"2020-01-01 09:00 {zone}"))
         assert f"Plan 1's ETA (2020-01-01 09:00 {zone}) is before the Now line (" in past and "restate it from measured durations" in past, past
         assert "before the Now line" not in new(progress=with_line("2020-01-01 09:00 XYZ"))  # not this machine's zone: not comparable
@@ -1730,6 +1745,7 @@ def page_test() -> None:
         flat = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", rows))
         assert "2 of 3" in flat and "0 of 1" in flat, flat  # steps ticked of total
         assert "last report" in flat and "first" not in flat and "beta only" in flat, flat  # the last Reports line
+        assert "beta runs" in flat, flat  # the row's Now text
         assert "&lt;b&gt;x&lt;/b&gt;" in rows and "<b>x" not in rows, rows  # a child's words are escaped
         assert "2026-01-02 10:00" in flat and "word" in flat and flat.count("word") < 40, flat  # its stamp; its Now cut to 160
         assert "2026-01-02-alpha-page.html" in rows and "2026-01-02-beta-page.html" not in rows, rows  # a page only if it exists
@@ -1822,7 +1838,7 @@ def page_check_test() -> None:
             assert got.returncode == 1 and 'script 1 ("module") does not parse' in got.stdout, got.stdout
         empty = f"{tmp}/empty-path"
         os.mkdir(empty)
-        os.symlink(shutil.which("git"), f"{empty}/git")  # a PATH with git and no node
+        os.symlink(shutil.which("git"), f"{empty}/git")  # pyright: ignore[reportArgumentType]  # the suite needs git, so it is found  # a PATH with git and no node
         got = cp("t", "--html", broken, path=empty)
         assert got.returncode == 0 and got.stdout == "ok\n" and "script 1 not checked (no node)" in got.stderr, (got.stdout, got.stderr)
         # another type gets a note, not a failure
@@ -1836,7 +1852,7 @@ def page_check_test() -> None:
         # node runs under a cap: 50 scripts are checked (counted by a fake node on PATH), the 51st is a note
         fake = f"{tmp}/fake"
         os.mkdir(fake)
-        os.symlink(shutil.which("git"), f"{fake}/git")
+        os.symlink(shutil.which("git"), f"{fake}/git")  # pyright: ignore[reportArgumentType]  # the suite needs git, so it is found
         with open(f"{fake}/node", "w") as f:
             f.write(f'#!/bin/sh\necho x >> "{tmp}/calls"\n')
         os.chmod(f"{fake}/node", 0o755)
@@ -1858,10 +1874,10 @@ def page_check_test() -> None:
             f.write(f"#!/bin/sh\nexec {shutil.which('sleep')} 20\n")
         sys.path.insert(0, HERE)
         spec = importlib.util.spec_from_file_location("check_page", os.path.join(HERE, "check-page.py"))
-        mod = importlib.util.module_from_spec(spec)
+        mod = importlib.util.module_from_spec(spec)  # pyright: ignore[reportArgumentType]  # the file exists, so the spec does
         spec.loader.exec_module(mod)
         assert mod.NODE_TIMEOUT == 10
-        mod.NODE_TIMEOUT = 0.5
+        mod.NODE_TIMEOUT = 0.5  # pyright: ignore[reportAttributeAccessIssue]  # a module loaded by path: its attributes are unknown
         was = os.environ["PATH"]
         os.environ["PATH"] = fake
         try:
@@ -1994,7 +2010,7 @@ def pr_body_ci_shape_test() -> None:
         assert "Checks has no line for the final pass" in pr(CI_BODY.replace("- final pass: cross-checked, clean\n", ""))
         assert "Checks has no line for an outside review" in pr(CI_BODY.replace("- outside review, by a fresh opus context: clean\n", ""))
         assert "the Outside review line names no model" in pr(CI_BODY.replace("by a fresh opus context", "by a fresh context"))
-        assert "needs a Checks line naming opus or fable" in pr(CI_BODY.replace("Risk: R1", "Risk: R2").replace("opus", "sonnet"))
+        assert "needs a Checks line naming opus, fable or gemini-4-neon-xhigh" in pr(CI_BODY.replace("Risk: R1", "Risk: R2").replace("opus", "sonnet"))
         assert pr(CI_BODY.replace("Risk: R1", "Risk: R2")).strip() == "ok"
         one = CI_BODY.split("## Checks")[0] + "## Checks\n\n- simplify: nothing to cut here\n"
         assert cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay) == [], cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay)
@@ -2042,9 +2058,36 @@ def pr_body_ci_shape_test() -> None:
             assert said.returncode != 0 and "pr_body must be" in said.stderr, (bad, said.stderr)
 
 
+def gemini_reviewer_test() -> None:
+    """gemini-4-neon-xhigh, and no other gemini, can review (Review, Self-review, Owner read) at every risk; R2 needs an opus, a fable or it."""
+    cpr = importlib.import_module("check-pr")
+    lay = {**cpr.PR_BODY, **CI_SHAPE}
+
+    def probs(body: str, **kw) -> list[str]:
+        return cpr.problems(body, [], {}, ["tests", "lint"], lay=lay, **kw)
+    low, high = "gemini-4-neon-low", "gemini-4-neon-xhigh"
+    # R1 (R0 takes the same own-review path; its body has no Review section here): exactly gemini-4-neon-xhigh, nothing else
+    for risk in ("R1", "R2"):
+        assert probs(CI_BODY.replace("opus", high), risk=risk) == [], risk
+        for bad in ("gemini", "gemini-cli", "gemini-4-hydrogen-xhigh", "gemini-4-neon", "gemini-4-neon-low", "gemini-4-neon-medium",
+                    "gemini-4-neon-high", "gemini-4-neon-xhigh-low", "gemini-4-neon-xhigh/low", "gemini-4-neon-xhigh:low"):
+            assert any("names no model" in x for x in probs(CI_BODY.replace("opus", bad), risk=risk)), (risk, bad)
+    # R2: opus, fable and gemini-4-neon-xhigh pass; sonnet, other levels and any other gemini do not
+    for ok in ("opus", "fable", high):
+        assert probs(CI_BODY.replace("opus", ok), risk="R2") == [], ok
+    for bad in ("sonnet", low, "gemini-4-neon-high", "gemini-4-neon-xhigh-x", "gemini-4-neon-xhigh/low", "gemini-4-neon-xhigh:low", "gemini-4-neon-xhigh.5", "gemini-4-hydrogen-xhigh"):
+        assert any("naming opus, fable or gemini-4-neon-xhigh" in x for x in probs(CI_BODY.replace("opus", bad), risk="R2")), bad
+    # a step's Owner read line accepts a gemini model; none is still refused
+    step = CI_BODY.split("\n\n", 1)[1].replace(CI_BODY[CI_BODY.index("## Release notes"):CI_BODY.index("## Proof")], "")
+    read = "- Owner read, by a fresh {} context: nothing the owner would object to\n" + LIVE_LINES
+    assert not any("Owner read" in x for x in probs(step + read.format(high), step=True))
+    assert any("Owner read line names no model" in x for x in probs(step + read.format(low), step=True))
+    assert any("Owner read line names no model" in x for x in probs(step + read.format("gemini"), step=True))
+
+
 def closed_test() -> None:
     """C4: check-pr --closed wants the deployed sha and the signal's reading; check-goal asks it of every ticked step."""
-    cpr = importlib.import_module("check-pr")
+    importlib.import_module("check-pr")
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["git", "init", "-q", tmp], check=True)
         os.makedirs(f"{tmp}/.claude")
@@ -2218,7 +2261,7 @@ def issue_test() -> None:
             assert said not in out, (good_, out)
         old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", m, count=1)
         assert said not in check(master=old.replace(line.group(0), "")), "before 0.14.5"
-    # the settings: a tracker's parents by kind, its week label and its hand-off, merged over the defaults
+    # the settings: a tracker's parents by kind, its current period (the optional `week_label` key: a sprint name or a week label, none required) and its hand-off, merged over the defaults
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["git", "init", "-q", tmp], check=True)
         os.makedirs(f"{tmp}/.claude")
@@ -2228,7 +2271,7 @@ def issue_test() -> None:
                     '{"tracker": {"unknown": 1}}'):
             out = cfg(bad)
             assert "tracker" in out.stdout + out.stderr and "no single goal" not in out.stderr, (bad, out.stderr)
-        for fine in ('{}', '{"tracker": {"parents": {"security": "ABC-57"}, "week_label": "Week 51", "handoff": "message the tracker session", "maintenance_track": "Tooling", "maintenance_parent": "ABC-9"}}', '{"tracker": {"week_label": "w"}}'):
+        for fine in ('{}', '{"tracker": {"parents": {"security": "ABC-57"}, "week_label": "Week 51", "handoff": "message the tracker session", "maintenance_track": "Tooling", "maintenance_parent": "ABC-9"}}', '{"tracker": {"week_label": "w"}}', '{"tracker": {"week_label": "Sprint 12"}}', '{"tracker": {"handoff": "message the tracker session"}}'):
             assert "tracker" not in cfg(fine).stderr, fine
         sys.path.insert(0, HERE)
         import config
@@ -2385,10 +2428,10 @@ def mutation_box_test() -> None:
         git("init", "-q")
         with open(f"{repo}/a.py", "w") as f:
             f.write("x = 0\n")
-        git("add", "."), git("commit", "-qm", "base")
+        git("add", "."), git("commit", "-qm", "base")  # pyright: ignore[reportUnusedExpression]  # two git calls, run in order
         with open(f"{repo}/a.py", "w") as f:
             f.write("x = 0\n" + "y = 1\n" * 250)
-        git("add", "."), git("commit", "-qm", "big")
+        git("add", "."), git("commit", "-qm", "big")  # pyright: ignore[reportUnusedExpression]  # two git calls, run in order
         with open(f"{repo}/body.md", "w") as f:
             f.write("Risk: R1 because a demo\n\n## Assurance\n\n- mutation\n```\n3 of 3 killed\n```\n")
         r = run("check-pr.py", f"{repo}/body.md", "--base", "HEAD~1", cwd=repo)
@@ -2743,7 +2786,41 @@ def quarantine_test() -> None:
         assert run_cli("quarantine.py", "list", cwd=repo).stdout == "flaky_test\n", "a malformed line is never in force"
 
 
-TESTS = (skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+def test_hook_paths_test() -> None:
+    """Every hook command in hooks/hooks.json (and in plugin.json, if it lists hooks) runs a file that exists, and every
+    module hooks.json lists does too; a wrong path fails here, not on the owner's machine at the first tool call."""
+    if not IN_PLUGIN:
+        print("skipped: no plugin manifest, so no hooks to check")
+        return
+    root = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+    found = []
+
+    def walk(node, base: str) -> None:
+        if isinstance(node, dict):
+            for key, val in node.items():
+                if key == "command" and isinstance(val, str):
+                    paths = re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^\"'\s]+)", val)
+                    assert paths, f"cannot check hook command: {val}"  # a new form is seen, not skipped
+                    found.extend(os.path.join(root, p) for p in paths)
+                elif key == "modules" and isinstance(val, list):
+                    found.extend(os.path.join(base, m) for m in val)
+                else:
+                    walk(val, base)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item, base)
+    for rel in ("hooks/hooks.json", ".claude-plugin/plugin.json"):
+        if rel != "hooks/hooks.json" and not os.path.exists(os.path.join(root, rel)):
+            continue
+        with open(os.path.join(root, rel)) as f:
+            walk(json.load(f), os.path.join(root, os.path.dirname(rel)))
+        if rel == "hooks/hooks.json":
+            assert found, "hooks.json names no hook file: the path read is broken"
+    missing = [os.path.relpath(p, root) for p in found if not os.path.isfile(p)]
+    assert not missing, f"a hook names a file that does not exist: {missing}"
+
+
+TESTS = (test_hook_paths_test, skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
          template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 
@@ -3189,32 +3266,33 @@ def kit_flow_test() -> None:
         assert "s3cret" not in echo and "sig=" not in echo and "(not an https URL): http://host/a.png" in echo, echo
         keyed = pr(good.replace("```\n$ curl", "![s](./shots/token=" + "abc123def456ghi.png)\n\n```\n$ curl"))
         assert "abc123def456" not in keyed and "(not an https URL)" in keyed, keyed  # a path that is itself a credential is not named
+        # 10 s CPU: these timing bounds are a stopgap for shared CI runners (3 s flaked at 3.03 and 3.34 s); a ratio test replaces them
         import time
-        scan = __import__("importlib").import_module("check-pr").SECRET
+        scan =__import__("importlib").import_module("check-pr").SECRET
         for adversarial in ("pwd=" * 250_000, "a." * 500_000, "AKIA" * 250_000 + "EXAMPLE", "a" * 1_000_000 + "://",
                             "eyJ" * 333_333, "token=<" * 142_857, " -u a:<" * 142_857):
             began = time.process_time(); list(scan.finditer(adversarial))  # finditer, as check-pr does: every start, not the first match
-            assert time.process_time() - began < 3, f"the scan is slow on {adversarial[:8]}..."
+            assert time.process_time() - began < 10, f"the scan is slow on {adversarial[:8]}..."
         images = __import__("importlib").import_module("check-pr").images
         for adversarial in ("<img " * 100_000, "![" * 200_000, "https://" * 125_000, "https://a.png " * 70_000):
             began = time.process_time(); images(adversarial)
-            assert time.process_time() - began < 3, f"the image scan is slow on {adversarial[:6]}..."
+            assert time.process_time() - began < 10, f"the image scan is slow on {adversarial[:6]}..."
         uncommented = __import__("importlib").import_module("check-pr").uncommented
         for adversarial in ("x<!--" * 200_000, "<!--\n" * 200_000, "`<!--` " * 140_000, "<!-- x -->" * 100_000):
             began = time.process_time(); uncommented(adversarial)
-            assert time.process_time() - began < 3, f"the comment scan is slow on {adversarial[:6]}..."
+            assert time.process_time() - began < 10, f"the comment scan is slow on {adversarial[:6]}..."
         problems = __import__("importlib").import_module("check-pr").problems
         for inside in ("- " + "mutation " * 110_000, "```\n" + "1" * 1_000_000 + "\n```", "```\n" + "1 of " * 200_000 + "\n```",
                        "```\n1 of 2 killed\n```\n" + "Survivor: " * 100_000, "```\n" + "1,000 " * 160_000 + "\n```",
                        "```\n" + "1 of 2 killed, " * 70_000 + "\n```", "```\n1 of 2 killed," + " " * 500_000 + "1 not run\n```"):
             adversarial = "## Assurance\n\n- mutation\n" + inside + "\n"
             began = time.process_time(); problems(adversarial, [], {}, ["mutation"])
-            assert time.process_time() - began < 3, f"the mutation rule is slow on {adversarial[:8]}..."
+            assert time.process_time() - began < 10, f"the mutation rule is slow on {adversarial[:8]}..."
         for inside in ("a" * 1_000_000, "a." * 500_000, "#1" * 500_000, "no user-visible change " * 43_000,
                        "https://" * 125_000, "![" * 500_000, "`a.md` " * 140_000):
             adversarial = f"## Release notes\n\n{inside}\n\n## User guide\n\n{inside}\n"
             began = time.process_time(); problems(adversarial, [], {}, [], deliverable=True)
-            assert time.process_time() - began < 3, f"the release notes rule is slow on {inside[:6]}..."
+            assert time.process_time() - began < 10, f"the release notes rule is slow on {inside[:6]}..."
         leaked = pr(good.replace("200 a,b", "200 a,b\npassword=" + "hunter2hunter2"))
         assert "hunter2" not in leaked and re.search(r"line \d+ carries", leaked), leaked  # never echo the secret
         for safe in ("Authorization: Bearer <token>", "Authorization: Bearer " + "x" * 30, "Authorization: Bearer ***",
@@ -3230,7 +3308,7 @@ def kit_flow_test() -> None:
         assert pr(good.replace("```\n$ curl", "![s]( https://x.y/s.png)\n\n```\n$ curl")).strip() == "ok"
         assert "no such file" in run("check-pr.py", "nofile", cwd=repo).stderr
         os.makedirs(f"{repo}/bin")
-        os.symlink(shutil.which("git"), f"{repo}/bin/git")
+        os.symlink(shutil.which("git"), f"{repo}/bin/git")  # pyright: ignore[reportArgumentType]  # the suite needs git, so it is found
         nogh = subprocess.run([sys.executable, os.path.join(HERE, "check-pr.py"), "12"], cwd=repo,
                               capture_output=True, text=True, env={"PATH": f"{repo}/bin"})
         assert "gh not found" in nogh.stderr, nogh.stderr

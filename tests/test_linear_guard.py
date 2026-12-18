@@ -5,6 +5,8 @@ session (L1-L3; LOOPKIT_LEVEL with LOOPKIT_SESSION, or a master plan); L0 and no
     python3 -W error::DeprecationWarning -m unittest tests/test_linear_guard.py
 """
 
+# A failed match or lookup raises in a test, which fails it: the Optional rules would only add asserts.
+# pyright: reportOptionalSubscript=false
 import json
 import os
 import shutil
@@ -18,8 +20,45 @@ HOME = tempfile.mkdtemp()
 GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "TMUX", "ADE_", "ORCA_"))}, "HOME": HOME,
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
 DENY = ("loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. "
-        "Send it: ade send chief-of-staff \"linear: <what, which issue, why, source link>\". "
-        "Nothing was written.")
+        "Send it to chief-of-staff with SendMessage (find it with ListAgents): "
+        "\"jira: <what, why, parent, owner, source>\" (\"linear: …\" is still accepted). Nothing was written.")
+# Real tool names seen on the Atlassian servers (read-only look at session transcripts, and the claude.ai connector's
+# documented names). Fixed lists: a new write verb must not slip through.
+JIRA_WRITES = (
+    "mcp__mcp-atlassian__jira_add_comment", "mcp__mcp-atlassian__jira_transition_issue",
+    "mcp__mcp-atlassian__jira_create_issue", "mcp__mcp-atlassian__jira_update_issue",
+    "mcp__claude_ai_Atlassian__createJiraIssue", "mcp__claude_ai_Atlassian__editJiraIssue",
+    "mcp__claude_ai_Atlassian__transitionJiraIssue", "mcp__claude_ai_Atlassian__addCommentToJiraIssue",
+    "mcp__claude_ai_Atlassian__addWorklogToJiraIssue", "mcp__claude_ai_Atlassian__createIssueLinkJira",
+    "mcp__atlassian__jira_delete_issue", "mcp__jira__create_issue", "mcp__jira__createIssueLink", "mcp__jira__x",
+    "mcp__plugin_jira_jira__assign_issue")
+JIRA_READS = (
+    "mcp__mcp-atlassian__jira_get_issue", "mcp__mcp-atlassian__jira_get_project_components",
+    "mcp__mcp-atlassian__jira_get_transitions", "mcp__mcp-atlassian__jira_search",
+    "mcp__mcp-atlassian__jira_search_projects", "mcp__claude_ai_Atlassian__getJiraIssue",
+    "mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql", "mcp__claude_ai_Atlassian__lookupJiraAccountId",
+    "mcp__claude_ai_Atlassian__getTransitionsForJiraIssue", "mcp__claude_ai_Atlassian__fetchJira",
+    "mcp__jira__list_issues", "mcp__jira__get_issue", "mcp__jira__whoami",
+    "mcp__mcp-atlassian__jira_download_attachments", "mcp__mcp-atlassian__jira_batch_get_changelogs",
+    "mcp__claude_ai_Atlassian__getVisibleJiraProjects", "mcp__claude_ai_Atlassian__search",
+    "mcp__atlassian__atlassianUserInfo", "mcp__claude_ai_Atlassian__atlassianUserInfo")
+CONFLUENCE_WRITES = (  # the owner's ruling: Confluence docs are created by the L0 or the owner
+    "mcp__mcp-atlassian__confluence_create_page", "mcp__mcp-atlassian__confluence_update_page",
+    "mcp__claude_ai_Atlassian__createConfluencePage", "mcp__claude_ai_Atlassian__updateConfluencePage",
+    "mcp__mcp-atlassian__confluence_delete_page", "mcp__mcp-atlassian__confluence_add_comment",
+    "mcp__claude_ai_Atlassian__createConfluenceFooterComment")
+NOT_TRACKER = (  # Confluence reads of an Atlassian server, and other servers
+    "mcp__mcp-atlassian__confluence_search", "mcp__mcp-atlassian__confluence_get_page",
+    "mcp__claude_ai_Atlassian__getConfluencePage", "mcp__claude_ai_Atlassian__searchConfluenceUsingCql",
+    "mcp__claude_ai_Atlassian__getConfluenceSpaces", "mcp__claude_ai_Atlassian__getAccessibleAtlassianResources",
+    "mcp__foo__create_jira_thing", "mcp__notjira__create_issue", "mcp__jiraffe__x")
+ATLASSIAN_WRITES = (  # on an Atlassian server every tool but Confluence goes through the read list
+    "mcp__claude_ai_Atlassian__createIssueLink", "mcp__mcp-atlassian__jira_batch_create_issues",
+    "mcp__mcp-atlassian__jira_create_issue_link", "mcp__atlassian__atlassianCreateThing", "mcp__unatlassian__createJira")
+LINEAR_NAMES = (  # "linear" anywhere in the server name, as main matches it
+    "mcp__mylinear__save_issue", "mcp__linearapp__save_issue", "mcp__linear_tools__save_issue",
+    "mcp__claude_ai_Linear_App__save_issue", "mcp__linear.app__save_issue", "mcp__nonlinear__save_issue",
+    "mcp__linearity__save_issue")
 WRITES = ("mcp__claude_ai_Linear__save_issue", "mcp__linear__create_comment")
 # Names seen on the linear-server MCP on the owner's laptop (public API names). Fixed lists: a new write verb must not slip through.
 REAL_WRITES = tuple("mcp__linear-server__" + n for n in (
@@ -95,7 +134,7 @@ class Guard(unittest.TestCase):
             self.allowed(tool, {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"})
 
     def test_a_non_linear_tool_with_a_verb_passes(self):
-        for tool in ("mcp__plugin_slack_slack__slack_create_todo", "mcp__jira__create_issue", "Edit", "Bash"):
+        for tool in ("mcp__plugin_slack_slack__slack_create_todo", "mcp__github__create_issue", "Edit", "Bash"):
             self.allowed(tool, {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"})
 
     def test_every_real_write_is_refused_and_every_real_read_passes(self):
@@ -143,7 +182,7 @@ class Guard(unittest.TestCase):
         self.assertNotIn("chief-of-agents", DENY)
         self.assertNotIn("chief-of-agents", open(GUARD, encoding="utf-8").read())
 
-    def test_an_import_error_fails_open_with_one_line(self):
+    def test_an_import_error_fails_closed_at_a_level_with_one_line(self):
         with tempfile.TemporaryDirectory() as d:  # a copy of the hook beside a level.py that raises
             shutil.copy(GUARD, d)
             with open(os.path.join(d, "level.py"), "w", encoding="utf-8") as f:
@@ -151,9 +190,10 @@ class Guard(unittest.TestCase):
             data = {"tool_name": WRITES[0], "tool_input": {}, "cwd": self.repo}
             p = subprocess.run([sys.executable, os.path.join(d, "linear_guard.py")], input=json.dumps(data),
                                capture_output=True, text=True, env={**GITENV, "LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}, timeout=30)
-        self.assertEqual((p.returncode, p.stdout), (0, ""), p.stderr)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn('"deny"', p.stdout)  # the level is L3 by the environment, and level.py cannot be read
         self.assertEqual(len(p.stderr.strip().splitlines()), 1, p.stderr)
-        self.assertIn("allowing", p.stderr)
+        self.assertIn("refusing", p.stderr)
 
     def test_the_matcher_hits_any_case_of_linear(self):
         import re
@@ -162,13 +202,64 @@ class Guard(unittest.TestCase):
         m = next(e["matcher"] for e in entries if "linear_guard" in json.dumps(e))
         for tool in WRITES + REAL_WRITES + ("mcp__LINEAR__x", "mcp__plugin_linear_linear__save_issue"):
             self.assertTrue(re.fullmatch(m, tool), tool)
-        self.assertFalse(re.fullmatch(m, "Bash"))
+        for tool in ("Bash", "mcp__foo__update_linear_regression", "mcp__claude_ai_Notion__nonlinear_x", "mcp__x__y",
+                     "mcp__linear", "mcp__a__b__linear__c"):
+            self.assertFalse(re.fullmatch(m, tool), tool)
 
-    def test_bad_json_fails_open(self):
+    def test_jira_writes_are_refused_and_reads_pass(self):
+        env = {"LOOPKIT_LEVEL": "L2", "LOOPKIT_SESSION": "x"}
+        for tool in JIRA_WRITES:
+            self.refused(tool, env)
+            self.allowed(tool, {"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"})
+            self.allowed(tool)
+        for tool in JIRA_READS + NOT_TRACKER:
+            self.allowed(tool, env)
+
+    def test_the_matcher_covers_jira_and_atlassian_servers(self):
+        import re
+        with open(os.path.join(os.path.dirname(GUARD), "hooks.json"), encoding="utf-8") as f:
+            m = next(e["matcher"] for e in json.load(f)["hooks"]["PreToolUse"] if "linear_guard" in json.dumps(e))
+        for tool in JIRA_WRITES + JIRA_READS + ("mcp__JIRA__x", "mcp__ATLASSIAN__createJiraIssue"):
+            self.assertTrue(re.fullmatch(m, tool), tool)
+        for tool in ("mcp__foo__createJiraIssue", "mcp__x__atlassian_thing", "mcp__plugin_slack_slack__send"):
+            self.assertFalse(re.fullmatch(m, tool), tool)
+
+    def test_the_server_part_decides_not_the_tool_name(self):
+        env = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
+        # "linear" in the TOOL part only is not Linear: a tool on another server is not a Linear write
+        for tool in ("mcp__foo__update_linear_regression", "mcp__claude_ai_Notion__nonlinear_x", "mcp__foo__save_linear_issue",
+                     "mcp__foo__linear"):
+            self.allowed(tool, env)
+        for tool in ("mcp__claude_ai_Linear__save_issue", "mcp__plugin_linear_linear__save_issue",
+                     "mcp__linear-server__save_issue", "mcp__my.linear.eu__save_issue", "mcp__acme_linear__save_issue",
+                     "mcp__acme-linear__save_issue", "mcp__Linear__save_issue", "mcp__linear__update_linear_regression"):
+            self.refused(tool, env)
+
+    def test_linear_anywhere_in_the_server_name_is_linear(self):
+        env = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
+        for tool in LINEAR_NAMES:
+            self.refused(tool, env)
+            self.allowed(tool, {"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"})
+            self.allowed(tool.rsplit("__", 1)[0] + "__get_issue", env)  # its reads pass
+
+    def test_every_tool_of_an_atlassian_server_but_confluence_is_judged(self):
+        env = {"LOOPKIT_LEVEL": "L2", "LOOPKIT_SESSION": "x"}
+        for tool in ATLASSIAN_WRITES + CONFLUENCE_WRITES:
+            self.refused(tool, env)
+            self.refused(tool, {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"})
+            self.allowed(tool)  # no level: untouched
+            self.allowed(tool, {"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"})
+
+    def test_bad_json_fails_closed_at_levels_and_open_without_one(self):
         for raw in ("not json", "", "[]", json.dumps({"tool_name": 7})):
-            err = self.allowed("", {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}, raw=raw)
+            err = self.allowed("", {"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"}, raw=raw)
             self.assertEqual(len(err.strip().splitlines()), 1, err)
-            self.assertIn("allowing", err)
+            self.allowed("", raw=raw)
+            out, err = self.run_hook("", {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}, raw=raw)
+            self.assertIsNotNone(out, raw)
+            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+            self.assertEqual(len(err.strip().splitlines()), 1, err)
+            self.assertIn("refusing", err)
 
 
 if __name__ == "__main__":

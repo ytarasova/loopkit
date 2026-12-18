@@ -55,7 +55,13 @@ command such as `/reload-plugins`, or a target that is not a Claude session, and
 dialog open. Find a session's address by matching its tmux pane id to the ListAgents row (with ade: `tmux -L ade display -t
 <name> -p '#{pane_id}'`); titles go stale, so never match on them. Look the address up again after any restart. Answer a
 message by sending to its `from` address. Issue-tracker filings and fixed-by reports go to the chief of staff with SendMessage,
-straight from the session that has them or through its L2, never through the L1. A subagent reports in its final report and messages no other session.
+straight from the session that has them or through its L2, never through the L1; the message starts `jira: <what, why, parent, owner, source>` (`linear: …` is still accepted). A subagent reports in its final report and messages no other session.
+
+Send a message only when it changes what the receiver does next. Send a merge, a blocker, a decision for the owner, an owner's ruling,
+or a missed or moved ETA (new ETA and why); the report lines above (blocker, decision, finish, live, signal) are such messages.
+Every message names the ETA of each item still open. Batch merges as one line each
+in one message. Send no acknowledgements, plans or progress notes: those go in the progress file. Take every time stamp from
+`date`, never from a guess. When two messages cross, the later one names which word is final.
 
 With the hive loaded (the plugin's mod: a session with a level has the `hive_send` and `hive_list` tools), the same
 native exchange is addressed by loopkit name: `hive_send <name>`. The address comes from the hive's registry, not from
