@@ -219,6 +219,26 @@ def risk_pr_test() -> None:
         assert chk(r0, quick, {"not_code": ["\\.md$", "\\.json$"]}).strip() == "ok"
         assert chk(r0, quick, {"not_code": ["\\.md$"], "plans_dir": "src"}).strip() == "ok"  # under plans_dir
         assert chk("Risk: R1 because x", base, md).strip() == "ok"  # only R0 is held to it
+        # mutation_levels: a level outside the list needs no mutation result; "not-applicable" needs a no-code diff at R2, and at each listed level
+        no_mut = base.replace(na, "- mutation: ran fine")
+        r2only, both, dflt = {"mutation_levels": ["R2"], "not_code": ["\\.md$"]}, {"mutation_levels": ["R1", "R2"], "not_code": ["\\.md$"]}, {"not_code": ["\\.md$"]}
+        refused = '"mutation: not-applicable" is refused'
+        at(a_py=py.replace("x = 1", "x = 2"))
+        assert "no mutation result" in chk("Risk: R1 because x", no_mut, dflt)  # the default: R1 still needs a result
+        assert chk("Risk: R1 because x", no_mut, r2only).strip() == "ok"  # R2 only: R1 needs none
+        assert "no mutation result" in chk("Risk: R2 because x", no_mut, r2only)
+        assert refused not in chk("Risk: R1 because x", base, dflt)  # the default keeps R1's leniency on a code diff
+        assert refused not in chk("Risk: R1 because x", base, r2only)
+        for cfg_ in (dflt, r2only, both):  # R2 on a code diff
+            out = chk("Risk: R2 because x", base, cfg_)
+            assert refused in out and "src/a.py" in out, (cfg_, out)  # seeded fault: fails if the code check is dropped
+        assert refused in chk("Risk: R1 because x", base, both)  # a repo that lists R1 holds R1 to it
+        at(extra={"d.md": "docs\n"})  # a docs-only diff: not-applicable passes at every level
+        for cfg_ in (dflt, r2only, both):
+            for level in ("R1", "R2"):
+                out = chk(f"Risk: {level} because x", base, cfg_)
+                assert refused not in out and "no mutation result" not in out, (cfg_, level, out)
+        at(a_py=py.replace("x = 1", "x = 2"))
         assert chk("Risk: R1 because many numbers", quick.replace("Simplify: nothing to cut", "Simplify: x\n- Self-review, by a fresh opus context: x\n- Security review: x\n- Constitution: x")).strip() == "ok"
         # risk_r2 globs: R0 and R1 are refused naming the file and the glob; R2 passes
         at(ops_sh=sh.replace("echo a", "echo A"))
@@ -2645,6 +2665,11 @@ def mutation_box_test() -> None:
         none = check({"mutation": "none"})
         assert "Assurance does not show mutation" not in none.stdout and none.stdout.count('note: mutation not checked') == 1, none.stdout
         assert "mutation is 'sometimes'" in check({"mutation": "sometimes"}).stderr or "mutation is 'sometimes'" in check({"mutation": "sometimes"}).stdout
+        assert cfg.DEFAULTS["mutation_levels"] == ["R1", "R2"]
+        for bad in (["R3"], "R2", [2], ["r2"]):  # a list of R0, R1 or R2 only
+            out = check({"mutation_levels": bad})
+            assert "mutation_levels is" in out.stderr + out.stdout, (bad, out)
+        assert "mutation_levels" not in (check({"mutation_levels": []}).stderr + check({"mutation_levels": ["R0", "R2"]}).stderr)
     # the evidence setting: a positive whole number, a bad one (or a key it has not) is refused and named
     assert cfg.DEFAULTS["evidence"] == {"r1_lines": 200}
     with tempfile.TemporaryDirectory() as repo:

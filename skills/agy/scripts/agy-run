@@ -32,7 +32,7 @@ DRAIN_GRACE = 0.5
 PREAMBLE_HEAVY = "Run whole-repo checks (the full lint, type check or test tier) as `heavy <worktree> <command>`, never bare. Run checks on named files directly, without heavy."
 PREAMBLE_LINES = (
     "Stop every background server you started, by pid, before finishing.",
-    "Read no .env file or credential.",
+    "Write no secret or credential into a PR, a log or a message.",
 )
 
 

@@ -35,7 +35,7 @@ check that `land-stack.py` will not land:
   the deploy"); or `not-applicable` and why.
 - `Risk: R0|R1|R2 because <reason>` (a PR body, above the sections): R0 needs no
   mutation result, one Review line and at most 50 changed lines; R1 may write
-  `mutation: not-applicable, <why>`; R2's Review names opus or fable (for non-R2 reviews, gemini-4-neon-xhigh is the only gemini any review line may name). A change
+  `mutation: not-applicable, <why>`; R2's Review names opus, fable or gemini-4-neon-xhigh (the only gemini any review line may name). A change
   touching the repo's `risk_r2` paths or `risk_r2_diff` patterns is R2.
 - `## Review`: a line each, `Simplify: <result>`, `Self-review, by <model> in
   a fresh context: <result>`, `Security review: <result>`, `Constitution:
