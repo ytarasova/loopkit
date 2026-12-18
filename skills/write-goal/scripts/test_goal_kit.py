@@ -3633,6 +3633,8 @@ def token_spend_test() -> None:
         asst("claude-sonnet-5-5", {"input_tokens": 1000}),  # still the human task: none of the three rows above started one
         user("<cross-session-message from=a>hi</cross-session-message>"),
         asst("claude-opus-5-5", {"input_tokens": 100, "output_tokens": 100}),
+        user("run the check", isMeta=True, promptSource="system"),  # a scheduled prompt: its own task
+        asst("claude-sonnet-5-5", {"input_tokens": 1000}),
     ]
     with tempfile.TemporaryDirectory() as tmp:
         sub = os.path.join(tmp, "-x-loopkit", "s1", "subagents")
@@ -3647,13 +3649,13 @@ def token_spend_test() -> None:
         assert r.returncode == 0, r.stderr
         out = json.loads(r.stdout)
         counts = {c: v["tasks"] for c, v in out["classes"].items()}
-        assert counts == {"human": 1, "wake": 1, "notification": 0, "other": 0, "subagent": 1}, counts
+        assert counts == {"human": 1, "wake": 1, "notification": 0, "other": 1, "subagent": 1}, counts
         # sonnet $2 in / $10 out, cache read 5%: 1000*2 + 1000*2*1.25 + 1000*2*2 + 10000*2*0.05 + 500*10 = 14,500
         # millionths, plus 1000*2 for the last row = 16,500
         assert abs(out["classes"]["human"]["usd"] - 0.0165) < 1e-9, out["classes"]["human"]
         assert out["agy"]["calls"] == 1 and abs(out["agy"]["usd"] - 0.0165) < 1e-9, out["agy"]
         assert out["skipped_lines"] == 1
-        assert abs(out["total_usd"] - 0.0209) < 1e-9 and abs(out["usd_per_merged_pr"] - 0.01045) < 1e-9, out
+        assert abs(out["total_usd"] - 0.0229) < 1e-9 and abs(out["usd_per_merged_pr"] - 0.01145) < 1e-9, out
         text = run_cli("token-spend.py", "--projects-dir", tmp, "--match", "loopkit", "--merged", "2", cwd=tmp).stdout
         assert "Claude $ per merged PR: 0.01 (window 7 days, 2 PRs)" in text, text
 

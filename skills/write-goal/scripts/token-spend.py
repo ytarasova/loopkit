@@ -7,7 +7,7 @@ the project folders of the current repo and its worktrees, or with --match each 
 assistant rows of the last --days (default 7). Each response's usage counts once per message.id across all files;
 `<synthetic>` and zero-usage rows are skipped.
 One task is the assistant rows from a triggering user row to the next; a tool result, a compact summary, local command
-output and a meta row (other than a peer's) trigger none. Its class:
+output and a meta row (other than a peer's or a scheduled prompt, promptSource system) trigger none. Its class:
   human         the owner typed the trigger (origin kind human)
   wake          the trigger is a message from another session (`<cross-session-message`, or a line starting `[hive `)
   notification  the trigger holds `<task-notification`
@@ -87,8 +87,11 @@ def starts_task(row: dict) -> bool:
         "<local-command"
     ):
         return False
-    if row.get("isMeta") and (row.get("origin") or {}).get("kind") != "peer":
-        return False
+    if (
+        row.get("isMeta") and row.get("promptSource") != "system"
+    ):  # system: a scheduled prompt
+        if (row.get("origin") or {}).get("kind") != "peer":
+            return False
     return not is_tool_result(row)
 
 
