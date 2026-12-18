@@ -1,6 +1,6 @@
 ---
 name: adopt
-description: Use when setting up loopkit in a repo, or on "adopt loopkit", "set up goals here", "add a constitution", "make write-goal work in this repo", when new-goal.py says to run adopt first, or when the owner changes how their runs work (orchestrator model, implementer model, how many subagents, what is hands-off).
+description: Use when setting up loopkit in a repo, or on "adopt loopkit", "set up goals here", "add a constitution", "make write-goal work in this repo", when new-goal.py says to run adopt first, or when the owner changes how their runs work (epic model, max_epics, what is hands-off).
 ---
 
 # Adopt loopkit in a repo
@@ -43,14 +43,14 @@ things:
 | --- | --- |
 | `owner` | Who the run hands questions and the PR to. |
 | `ends_at` | `pr`: the goal ends at an open PR the owner merges. `production`: it ships and ends on gates read after deploy, and gates need a window. |
-| `orchestrator`, `max_parallel` | The default orchestrator model (a goal can take another: the intent recommends Opus 5.5 or Fable 5.2, `write-goal/models.md`), and up to `max_parallel` subagents at once, each on the model its step names and in its own worktree. |
+| `orchestrator`, `max_parallel` | The default orchestrator model (the project lead picks Neon, Sonnet or Opus per epic by complexity), and `max_epics` (2 by default, `max_l3` fallback; `max_parallel` stays for legacy templates). |
 | `runner` | The one entry point for commands (`make`, `rake`, `just`, `./bin/dev`). Empty when the repo has none; then drop the runner sentence from the goal template. |
 | `bypass` | Backticked commands that skip the runner. The checker fails a goal or master plan that uses one. |
 | `goal_rules` | `{"text": "rule"}`: text every goal must keep, for rules a run here cannot do without. |
 | `clauses` | `{"people_data": "§IX.4"}`: this repo's clause for each rule the kit cites (names in `config.py` `CLAUSES`); a rule left out keeps the kit's number. |
 | `mutation` | `"required"` (default) or `"none"`. A repo that is not mission critical sets `"none"`: `check-pr.py` then asks for no mutation result at any level and prints one note that it skipped it. Pair it with a short `risk_r2`: only the paths that can harm the owner's machine, data or credentials. Anything else is refused. |
-| `evidence` | The most changed lines an R1 diff has before `check-pr.py` warns (never fails): `{"r1_lines": 200}` (the default; the changelog and `not_code` files left out). A positive whole number, else refused. A mutation run the time box cuts reports `N of M killed, K not run (time box)`. |
-| `assurance` | The technical checks every changeset shows run, by the name its evidence uses: tests, coverage, mutation (the changed logic's mutants, "N of M killed", with the repo's tool named), lint, typecheck, violations (static analysis, fitness), security (a secret scan, a dependency audit). A repo's list replaces the default, so keep `mutation` and `security` in it. |
+| `evidence` | The most changed lines an R1 diff has before `check-pr.py` warns (never fails): `{"r1_lines": 200}` (the default; the changelog and `not_code` files left out). A positive whole number, else refused. |
+| `assurance` | The technical checks every changeset shows run, by the name its evidence uses: tests, coverage, mutation (when configured, with the repo's tool named), lint, typecheck, violations (static analysis), security (a secret scan, a dependency audit). A repo's list replaces the default, so keep `mutation` and `security` in it. |
 | `surfaces` | Which changed files are a UI, a service or a CLI. `check-pr.py` then asks the PR for use-case screenshots, a curl request and response, or the command's run. |
 | `view` | A live view the owner reads besides the tracking page every goal publishes, if any (a Claude Doc, a board). `progress.py <slug> view` stamps its update; `check-goal.py` fails a view older than the progress file's Now line. Empty when there is none. |
 | `rollback_pattern` | A regex every plan's Rollback must match, e.g. `[a-z-]+-production:\d+` for a task definition revision. |
@@ -70,7 +70,7 @@ Paths below are relative to this skill's base directory (`write-goal` is `<base>
 
 ## Fast local tests
 
-Keep the full local test run in the loop within `test_budget` (default 5 min); over budget is a defect with its own ticket, fixed by faster tests, never by dropping them, loosening a gate, test, threshold or review level, or leaving them to CI (speed comes from not repeating identical proof, parallelism, caching and not waiting; a gate change proves a seeded fault is still caught). Recipe: roll back per test instead of truncating, run one DB per worker cloned from a template, use all cores, split test files by measured time, and replace real waiting with clocks or latches. Run one full loop per push, one at a time per laptop; fix rounds run only the failing files.
+Keep the full local test run in the loop within `test_budget` (default 5 min); over budget is a defect with its own ticket, fixed by faster tests, never by dropping them, loosening a gate, test, threshold or review level, or leaving them to CI (speed comes from not repeating identical proof, parallelism, caching and not waiting). Recipe: roll back per test instead of truncating, run one DB per worker cloned from a template, use all cores, split test files by measured time, and replace real waiting with clocks or latches. Run one full loop per push, one at a time per laptop; fix rounds run only the failing files.
 
 ## Steps
 
@@ -120,9 +120,7 @@ Keep the full local test run in the loop within `test_budget` (default 5 min); o
    `.claude/agents/walker.md`, its `tools:` renamed for the browser this repo
    uses, one by one: never a wildcard, and never a tool that runs code in the
    page, sends its own request or reads the repo.
-6. **`CLAUDE.md`.** Subagents load `CLAUDE.md`, not the goal or linked
-   files, and it is what survives compaction, so it carries what every
-   context must see, and nothing else:
+6. **`CLAUDE.md`.** Every session loads `CLAUDE.md`, and it is what survives compaction, so it carries what every context must see, and nothing else:
    - a link to `CONSTITUTION.md` near the top;
    - the hands-off list in one sentence (§VIII.2 plus step 2's answers);
    - "During a /goal run, state is the newest `<plans_dir>/*-progress.md`;
@@ -141,11 +139,7 @@ Keep the full local test run in the loop within `test_budget` (default 5 min); o
    owner can start them, so the repo keeps no ship command or skill of its
    own: a project `/ship` shadows the built-in. Delete one the repo has, after
    moving anything only it knew into that bullet.
-7. **Prove it.** Run `<base>/../write-goal/scripts/test_goal_kit.py`. Then scaffold
-   a goal with `new-goal.py --slug adopt-smoke --title "Adopt smoke" --parent <your session>`,
-   confirm it writes three files with no `{{PROJECT:` and the knobs filled
-   in, run `check-goal.py adopt-smoke` (it must fail only on unfilled placeholders
-   and the unfilled `Done means:` line), and delete the three files it wrote.
+7. **Prove it.** Scaffold a real goal with `new-goal.py --slug adopt-smoke --title "Adopt smoke" --parent <your session>`, confirm it writes three files with no `{{PROJECT:` and the knobs filled in, run `check-goal.py adopt-smoke` (it must fail only on unfilled placeholders and the unfilled `Done means:` line), and delete the three files it wrote. Adopting repos do not run `test_goal_kit.py` (it runs in loopkit's own CI only). What a repo can delete: a vendored copy of the kit's tests, any CI job running `test_goal_kit.py`, and any `fitness` assurance name in `.claude/loopkit.json`.
 8. **Check PRs in CI, when the owner wants it.** Ask first: the check fails every PR without the four
    sections, so ask whose PRs it judges (only the owner's account, which agents push as; every human's;
    none yet). Copy loopkit's `.github/workflows/check-pr.yml` into the repo, set its `KIT` line to the

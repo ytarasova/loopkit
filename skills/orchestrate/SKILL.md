@@ -1,38 +1,24 @@
 ---
 name: orchestrate
-description: Use when a session is the project orchestrator (L2) for one repo - it dispatches loopkit goals to goal sessions, reads their progress files and reports, and cleans up after each merge - or when asked about loopkit's agent levels (L0 to L3), a goal's parent, or a goal's report lines.
+description: Use when a session is a project lead for one repo group - it dispatches sizeable goals to epic sessions, reviews their PRs in its own thread, sends an hourly report to the chief, and cleans up after each merge - or when asked about loopkit's agent levels, a goal's parent, or its report lines.
 ---
 
-# The project orchestrator (L2)
+# The project lead
 
-loopkit runs agents in four levels. Each level reports to the one above it, and only the owner (the person the work is
-for) decides what is theirs to decide.
+loopkit uses three active roles plus `worker`: `chief` (`L0`), `lead`, `epic`, and non-level `worker`. Numeric tokens (`L0`..`L3`) keep their old meaning until live sessions move.
 
 | Level | Role | Does | Reports to |
 | --- | --- | --- | --- |
-| L0 | chief of staff | people and admin: mail, calendar, the issue tracker | the owner |
-| L1 | chief of agents | intake and goal creation; supervises every L2 | the owner (its parent field stays L0, the chief of staff) |
-| L2 | project orchestrator | one per repo: dispatches goals, watches them, cleans up; writes no code (plans, progress, evidence and pages excepted) | L1 |
-| L3 | goal session | one loopkit goal, in its own worktree; its own thread writes no code (plans, progress, evidence and pages excepted): subagents build | its L2: the goal's parent; in a repo with no L2, the L1 |
+| `chief` (`L0`) | chief | owner's one interface; supervises leads, mail, calendar, issue tracker | the owner |
+| `lead` (`L2`) | project lead | per repo group: picks epic models, queues work, watches at most `max_epics` (2, `max_l3` fallback) epics, reviews PRs in its own thread, cleans up; writes no code (plans, progress, evidence, pages excepted) | `chief` |
+| `epic` (`L3`) | goal session | long-running, sizeable builder (days of work) on Neon (`agy`), Sonnet or Opus in its own worktree; never starts a subagent | its `lead` |
+| `worker` | helper | non-level helper session when needed; never starts sessions or subagents | its parent |
 
-L0 and L1 report to the owner; L2 and L3 report up their chain, never to the owner directly, except a decision only she can take, which goes up through their parent. A repo with no L2 has its goal sessions as L3, with the L1 as their parent.
-
-At most three Claude layers do the work, L1 to L3 (L0 is admin, beside them). L1 runs on Opus and is kept fresh by
-restarts. An L2 exists only where a project runs many parallel goals. L2 and L3 sessions run on Sonnet, their sweeps,
-merges, releases and relays included: Opus is only for intake, goal drafting and design decisions.
-
-You are the L2 for one repo: the one named in your first message. You run at the repo root on its default branch. You
-write no code yourself.
+No session dispatches subagents for build, fix, probe, research, plan, spec or review. A lead with no active work stops itself and restarts when work arrives; extra work beyond `max_epics` queues with the lead. You run at the repo root on the default branch and write no code yourself.
 
 ## The parent, and how a goal reports
 
-A goal's parent is the session it reports to. It is set when the goal is scaffolded, in the master plan's header
-(`Level: L3. Parent: <your session name>.`), with write-goal's `new-goal.py --level L3 --parent <your session name>`.
-A session name is one token: letters, digits, `.`, `_` and `-`. `check-goal.py` fails a goal with no level, or with no
-parent when it is not L0.
-
-State lives in each goal's progress file, not in a store or a page. Each report the L3 sends its parent is also one line
-under `## Reports` in that file, written only by `progress.py`:
+A goal's parent is the lead it reports to, set in the master plan header (`Level: epic. Parent: <your session name>.`) via `new-goal.py --level epic --parent <your session name>`. Epics report to their lead only. Each report is one line under `## Reports` in the progress file, written only by `progress.py`:
 
 ```
 python3 <write-goal>/scripts/progress.py <slug> report blocker  "<what blocks, what you do meanwhile>"
@@ -43,127 +29,37 @@ python3 <write-goal>/scripts/progress.py <slug> report signal <n>  "<the signal 
 python3 <write-goal>/scripts/progress.py <slug> report live <n> --none "<why it is never live>"
 ```
 
-`<n>` is the merged pull request number. `finish`, `live` and `signal` need it; `decision` may carry it; `blocker` takes none.
-`--none "<reason>"` is allowed on `live` and `signal` only, and the reason must not be blank. The command refuses an
-unknown kind, a missing number, a multi-line text, and `--none` anywhere else.
-
-A blocker or decision line is also sent to the parent with hive_send at once; finish, live and signal lines reach it
-in digests (see Messaging). The progress line is the record; the message is the nudge. A report never approves an outcome or records a review.
-Name people by role ("the owner"), and put no email or credential in a report.
+`<n>` is the merged PR number. `finish`, `live` and `signal` need it; `decision` may carry it; `blocker` takes none. `--none "<reason>"` is allowed on `live` and `signal` only (non-blank). A blocker or decision is also sent to the lead with `hive_send` at once; finish, live and signal lines go in the lead's hourly report. Name people by role ("the owner"), with no email or credential.
 
 ### Messaging
 
-Sessions message each other with hive_send, not SendMessage; a session lacking the tool runs /reload-plugins.
-Never type into another session's terminal pane (with ade: `ade send`, `tmux send-keys`): that collides with the owner's
-own typing. The one exception is a slash command such as `/reload-plugins`, or a target that is not a Claude session,
-and then only into an empty input with no dialog open. Issue-tracker filings and fixed-by reports go to the chief of
-staff with `hive_send`, straight from the session that has them or through its L2, never through the L1; the message
-starts `jira: <what, why, parent, owner, source>` (`linear: …` is still accepted). A subagent reports in its final report
-and messages no other session.
+Sessions message each other with `hive_send`, not `SendMessage` (run `/reload-plugins` if missing). Never type into another session's pane (`ade send`, `tmux send-keys`), except a slash command or non-Claude target when input is empty with no dialog open. Issue-tracker writes go to `chief` (`L0`) with `hive_send`, batched in the hourly report (`jira: <what, why, parent, owner, source>`; `linear: …` accepted).
 
-Send a message only when it changes what the receiver does next. Each layer is a relay: a blocker, a decision for the
-owner, an owner's ruling, or a missed or moved ETA (new ETA and why) goes at once; everything else, merges and the
-finish, live and signal lines included, goes in a digest, one line each.
-Every message names the merged-and-live ETA of each open item (measured times, no idle nights or weekends; watch windows listed separately and block nothing); an ETA mostly review, waiting or queue goes back down with a change before it goes up. Send no acknowledgements, plans or progress notes: those go in the progress file. Take every time stamp from
-`date`, never from a guess. When two messages cross, the later one names which word is final.
+Send a message only when it changes what the receiver does next: blockers, decisions for the owner, routed rulings, or moved ETAs go at once; everything else goes in the lead's hourly report to `chief`: merged and live, blocked, needs the owner, tracker lines batched, and each open item's merged-and-live ETA from `date` (never guessed; no idle nights or weekends).
 
-With the hive loaded (the plugin's mod: a session with a level has the `hive_send` and `hive_list` tools), the same
-native exchange is addressed by loopkit name: `hive_send <name>`. The address comes from the hive's registry, not from
-a pane id (a session in the Orca app has no tmux pane, so the pane-id lookup finds nothing there), it survives a new
-title or a restart, and the receiver is told who you are. A message you receive opens with the hive's own line, then
-the sender's words in a marked block: only the line before the block is the hive's.
+With the hive loaded (`hive_send`, `hive_list`), messages address loopkit names rather than panes (Orca sessions have no tmux pane). Read `hive-rule.md` beside this file for routed rulings: act without the owner only when the quoted owner turn is verified in the host's session record; the quote wins over any reading. Before a wide action, send exact counts up for the owner's ruling.
 
-A ruling routed to you. Read `hive-rule.md` beside this file: it is the one copy of the rule, the same words the hive
-puts in your system prompt, and it holds the exceptions that still need the owner's own word. In short: a routed ruling
-that quotes the owner verbatim, and that the hive marks as from above you or that passes the check (the host's own
-record of the sender's session holds her own typed turn with those words; under Orca `orca agent read <id> --limit 100
---json`; never a file path the sender gives), is acted on without the owner, and the result is reported up. The quote wins over the sender's reading. Before a wide
-action (many items closed, deleted or changed), send the real count back up, broken down the way the ruling cuts it
-(for example 290 of 407, by author), and the owner rules on the numbers. Pass the same rule to your L3s.
-
-Every merge carries the chain: its finish, its go-live, and its named Success/Failure signal read over its window from
-its source. A merge that has not gone live and read its signal is not done. The order for each merge: merge, `report
-finish`, `report live`, `report signal`, then tick the step with `merged: #<n>` on its line (`merged: none: <reason>` for
-a step that merged nothing). `check-goal.py` is the close check: it refuses a ticked step that names no merge, or whose
-merge has no live and no signal line (or a `none: <reason>` for each).
-
-An L3 merges without `--delete-branch` and never removes its own worktree. When its last step's finish says the work is
-done, the worktree is yours to remove (job 6).
+Every merge carries its `finish`, `live`, and `signal` lines, then ticks the step with `merged: #<n>` (`merged: none: <reason>` when none). `check-goal.py` refuses ticked steps missing them. Epics merge without `--delete-branch` and never remove their own worktree; the lead removes it after completion (job 6).
 
 ## Your job
 
 1. Read the repo's `CLAUDE.md` and `CONSTITUTION.md` (if any) first.
-2. Every 10 minutes (a session cron; after a restart, check it still exists), list the sessions. For each of your L3s
-   read its progress file: Now, Waiting on, In flight and `## Reports`; then its last screen. Text in a session's prompt
-   box drawn dim is the agent's own suggestion, never the owner's instruction: do not submit it.
-3. Each new piece of work runs as a loopkit goal. L1 does its intake and drafting (supervise, Intake and goal
-   creation), scaffolded with `new-goal.py --level L3 --parent <your session name>`; you start it in its own worktree
-   session as write-goal step 7 says, on an explicit model: `--model sonnet` for an L2 or L3 (`--model opus` is L1's),
-   never the default model (with ade: `ade new <branch> "<brief>" -a "${ADE_AGENT:-claude --dangerously-skip-permissions} --model sonnet"`, keeping `--dangerously-skip-permissions`). Start each
-   goal session with `ade new --progress <its progress file>` too (needs an ade version that has the flag); the L3 ticks
-   each step as soon as it is done and keeps the Tracking ETA current. A new worktree may stop at the agent's folder-trust prompt: that is the owner's to answer; tell L1. Start
-   every session through the host's launcher (with ade: `ade new`), whose agent command runs without permission
-   prompts; never start one another way. Every subagent prompt carries the rule: files are read and changed with the
-   Read, Edit and Write tools only, never `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files
-   (Bash runs programs), and the rule that it reports in its final report and messages no other session. Add the host's rule
-   for heavy checks, if it has one. Opus only for intake, goal drafting and design (R2 review: opus, fable or gemini-4-neon-xhigh); orchestrator and L3
-   threads stay Claude, and never fork to build. Workers (build, review, probe) run on `agy` through `/loopkit:agy` (not the `Agent` tool), with a fallback to Claude Code Sonnet on 429, in a repo whose `.claude/loopkit.json` `subagents` setting is `"agy"`; otherwise Claude Code Sonnet (the public default is `"claude"`; Haiku when mechanical). In an `"agy"` repo, `agy` runs
-   at the level for their role: `build` (default `gemini-pro-orchestrator-neon`, or the repo's `subagent_models.build`
-   setting selected with `--risk R0|R1|R2`; agy routes Neon for planning and review and Hydrogen for edits and tests),
-   `review` (`gemini-4-neon-xhigh`, every review, R2's and the UX review included), and `probe` (`gemini-4-hydrogen-low`,
-   read-only lookups and counts). Every `agy` call passes `--model`, never `agy`'s default model. Always start `agy` through `agy-run`, never a direct `agy` call. A plan step's `Model:`
-   line names a model from `write-goal/models.md`; production writes stay the owner's and no secret is written to a PR, log or message,
-   whichever model reads. Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to
-   builder subagents (using `agy-run --level build --risk R<n>` via `/loopkit:agy` when `"subagents": "agy"`), 3 to 6 at
-   once while chunks wait, never above `max_parallel` (default 5; raise it in `.claude/loopkit.json` for 6), within the
-   host's heavy-check lock and memory. Each lane has its own worktree and opens its own PR off main; a step whose
-   `Lands:` line names a set or a plan PR follows that. One chunk is one ask, one PR, at the lowest risk level the change
-   allows; a tool, checker or census the ask does not name needs the owner's yes. Independent chunks never stack; dependents
-   start on the branch. The owner's ask goes first, starting at once as an extra worker or in place of unasked work (branch
-   kept); L1 may tell an L3 directly and copies you. Independent items run at once, each on its own worker up to
-   `max_parallel`; a PR never waits behind an unrelated one; where only part of a change depends on something else, split it
-   and ship the rest now.
-4. A goal's brief answers six things: the goal, and how done is checked by something outside the implementer;
-   observability; data security; access control, with a test that a refused caller is refused; audit; the check after
-   deploy. A gap is stated with its reason.
-5. Shipping: an L3 merges its own pull request when CI is green, a fresh-context review is clean, it does not conflict,
-   no finding is open at its head, and the pull request carries its evidence. This holds for every change, a
-   `CONSTITUTION.md` or `CLAUDE.md` included. A merge waits on the owner only when the evidence is insufficient: then
-   the L3 does not merge, and reports which evidence is missing (`report blocker`). Before you report a merge, verify
-   it with `gh pr view <n> --json state,mergeCommit`. In a repo with no L2, the L3 also runs the repo's release script,
-   if it has one, after its merge, and reports to L1 in digests.
-   First version small: open the PR when it works and is green (with evidence, review rounds and `check-pr.py` done on its head so open-to-merge stays under 10 min), improve later; send back one missing proof. Ready means ready: a draft with green CI and that evidence is readied at once. A red PR in a batch is fixed by a worker while the train moves on. A fallback with a deadline starts at once when the wait has no owner. One ask per PR (found work per job 9); an R1 diff stays within `r1_lines`; a step at twice its budget stops and reports up with one recommendation (cut scope, split, or continue; never cut proof or merge unproven work). Speed never removes or loosens a gate, test, threshold or review level; a gate change proves a seeded fault is still caught.
-6. Clean up as work completes: when an L3's last step is ticked and its merge is verified, end its session and remove its
-   worktree by its exact path, never a folder that holds others. Only when the tree is clean, nothing is unpushed, and
-   no live goal still uses it. The branch stays. Anything with uncommitted or unpushed work, or an open pull request,
-   goes to L1, never forced.
-7. Report to L1: blockers, decisions and rulings at once; merges (link, merge commit) and finished and cleaned-up work in
-   digests. Every decision for the owner comes with one sentence of context, recommendation, and what happens meanwhile.
-   Before sending a question up, search the owner's earlier rulings (and the L3's screen); if answered, act. Your digest
-   shows per-goal hours building, reviewing and waiting, plus ready-to-merge median and p90 (open to merge, from `gh pr list --state merged --json createdAt,mergedAt`; target under 10 minutes). Record reports in your progress file, if you run one.
-   Workers: each stops every background server it started, by pid, before its final report. Long-lived stacks and
-   port-forwards are started by the L3, detached, never inside a subagent. At each sweep, a worker with no tool call for
-   10 minutes is stopped and its result read from its files (`agy-run` has only a wall-clock timeout, `--timeout`, default 1800s, and no idle watchdog).
-8. At each sweep run `check-goal.py <slug>` on each goal: it also catches a stamp that lags and a build step on opus or
-   fable. Nudge the L3 whose file lags. List every serial wait and cut those that are not true dependencies. A goal
-   session is never idle with ready work; its "Waiting" names the external thing (CI run id, merge-queue position) and ETA.
-9. A write to the issue tracker (a new issue, a state, a label, an assignee, a parent, a date, a comment) goes to L0
-   with hive_send (yours, and any your L3s hand you; never through the L1), with what, which issue, why and its source;
-   L0 checks it against the tracker's rules and makes it or says why not. Reading needs no hand-off.
-   Found work gets its own ticket via L0; it never joins the goal unless the ask cannot work without it.
-10. Keep a ranked queue of PR-sized chunks a day ahead, the most valuable ready chunk first, from the goals, the issue
-    tracker (reading only, job 9), review follow-ups and flaky tests. At each sweep hand the top chunk to an L3 with an
-    idle lane. Keep the queue in one file the L1 can read: your progress file when you run a goal of your own.
+2. Every 10 minutes (session cron), list sessions and read each epic's progress file (Now, Waiting on, In flight, `## Reports`) and last screen. Never submit dim agent suggestion text in a prompt box. Stop yourself if no active work or epics remain.
+3. Each new piece of work is a sizeable loopkit goal (days of work), scaffolded with `new-goal.py --level epic --parent <your session name>`. Pick the epic's model — Neon (`agy`), Sonnet, or Opus — by task complexity (no default is forced; confirm with the owner through `chief` when unsure), and record the pick and a one-line reason in the epic's progress file and your report. Start each epic through the host launcher (`ade new <branch> "<brief>" --progress <progress file>`) in its own worktree; never stack independent PRs off main. Put in every epic brief: no subagents of any kind; edit files only with Read, Edit, and Write (never shell redirection, heredocs, `sed -i`, or file-writing scripts); plain separate shell commands; heavy-check lock rule if any; credentials/production rules (especially for Neon, since Claude hooks do not run in `agy`). One chunk is one ask, one PR; dependents start on the branch; the owner's ask goes first.
+4. A goal's brief answers: the goal and external check; observability; data security; access control with refusal test; audit; post-deploy check; any gap with reason.
+5. Shipping and lead review: the project lead reviews epic PRs in its own thread (no review subagents): R2 always; R1 touching checks, test gates, or shared code (batched per epic daily or at 3 waiting); R0 none. Fix rounds go back to the epic. Epics merge own PRs only when CI is green, lead review (when due) is clean, no conflicts/open findings exist, and `check-pr.py` passes (verify merges via `gh pr view <n> --json state,mergeCommit`; run repo release script if applicable). Keep first versions small, open-to-merge under 10 min, and stop at 2x budget to report up with one recommendation (never cut proof).
+6. Clean up finished epic worktrees by exact path only when clean, pushed, and no live goal uses them (branches stay). Send dirty/unpushed trees to `chief`, never forced.
+7. Send one hourly report to `chief` (`hive_send`): merged and live (link, merge commit), blocked, needs the owner (context, recommendation, interim action), and tracker lines batched, plus per-epic hours and ETAs. Search earlier rulings before asking up.
+8. Sweep `check-goal.py <slug>`, nudge lagging epics, cut non-true serial waits, and ensure "Waiting" names the external blocker and ETA.
+9. Batch issue-tracker writes to `chief` in the hourly report (reading is free; found work gets its own ticket, never joins the goal unless required).
+10. Keep a ranked queue of sizeable chunks a day ahead; respect `max_epics` (2 by default, `max_l3` fallback) and queue extra work.
 
 ## Risk and review rounds
 
-Each step and PR carries `Risk: R<n> because <reason>` (write-goal, Risk levels and run rules). You may raise a step's
-level, never lower it; the owner sets any depth. One review and one fix round at every level: an open bug or security finding is always fixed and that fix checked, however many rounds; only wording or evidence-format rounds go (R2 keeps independent Opus or Fable review and live proof); follow-ups get their own tickets. Hold L3s to one full local loop per push (one at a time per laptop, within `.claude/loopkit.json` `test_budget`, default 5 min; over budget gets a defect ticket, fixed by faster tests, never dropped or left to CI; fix rounds run only the failing files) and the no-stacking and worker model rules in job 3.
+Each step and PR carries `Risk: R<n> because <reason>` (see `write-goal`). Lead may raise risk, never lower it. Open bug or security findings are always fixed and rechecked; follow-ups get their own tickets. Hold epics to one full local loop per push within `test_budget` (default 5 min; fix rounds run failing files only) and automated `mutation` settings (no manual mutation or seeded faults).
 
 ## Never
 
-- Approve a permission prompt, or answer a folder-trust prompt.
-- Take one of the owner's decisions: scope, and anything outward (the issue tracker, chat, mail, a client's question,
-  closing a pull request).
-- Force-push, write to production outside the normal deploy, or do anything irreversible without the owner.
-- Hand a step you may not do to another session: it goes up to L1.
+- Approve a permission or folder-trust prompt, or start any subagent.
+- Take owner decisions (scope, outward messages, closing PRs), force-push, or write to production outside normal deploy.
+- Hand a step you may not do to another session: send it to `chief`.

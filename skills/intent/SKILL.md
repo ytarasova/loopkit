@@ -18,7 +18,7 @@ github.com/switch-dimension/molten-os-core).
 
 ## What the interview is
 
-The session that takes the owner's ask (L1) interviews only on unclear points: what the first message and a lookup
+The chief (`L0`) interviews only on unclear points and writes the intent directly without dispatching a subagent: what the first message and a lookup
 already answer is written down, not asked. A design tree: every answer opens the questions that depend on it. The
 **frontier** is every question that can be asked now without guessing at an
 answer not yet heard. Ask one question at a time, the most blocking first, in
