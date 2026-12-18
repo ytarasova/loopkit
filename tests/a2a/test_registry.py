@@ -186,6 +186,7 @@ class PeerRegistryServerTests(unittest.TestCase):
         stamp_ttl: float = 600.0,
         max_stamps: int = 1024,
         read_timeout: float = 5.0,
+        max_workers: int = 16,
     ) -> registry.PeerSocketServer:
         resolved_tmux = self.tmux_socket_arg if tmux_socket == "DEFAULT" else tmux_socket
         srv = registry.PeerSocketServer(
@@ -203,6 +204,7 @@ class PeerRegistryServerTests(unittest.TestCase):
             stamp_ttl=stamp_ttl,
             max_stamps=max_stamps,
             read_timeout=read_timeout,
+            max_workers=max_workers,
         )
         srv.start()
         self.addCleanup(srv.close)
@@ -361,6 +363,65 @@ class PeerRegistryServerTests(unittest.TestCase):
         raw_audit = (self.home / "audit.jsonl").read_text(encoding="utf-8")
         self.assertNotIn(secret_text, raw_audit)
         self.assertIn(h1, raw_audit)
+
+    def test_second_sender_cannot_overwrite_first_stamp(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        for pid in (101, 201, 301):
+            self.assertTrue(self._rpc(sock_path, pid, {"action": "register"})["ok"])
+        h = hashlib.sha256(b"contested").hexdigest()
+
+        self.assertTrue(self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
+        conflict = self._rpc(sock_path, 201, {"action": "stamp", "to": "leaf", "sha256": h})
+        self.assertFalse(conflict["ok"])
+        self.assertEqual(conflict["reason"], "stamp_conflict")
+        verified = self._rpc(sock_path, 301, {"action": "verify", "sha256": h})
+        sender = verified["sender"]
+        assert isinstance(sender, dict)
+        self.assertEqual(sender["name"], "boss")
+        # The same sender may refresh its own stamp.
+        self.assertTrue(self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
+        reasons = [line.get("reason") for line in _read_audit_lines(self.home) if line["event"] == "refusal"]
+        self.assertEqual(reasons, ["stamp_conflict"])
+
+    def test_verify_unknown_when_sender_session_is_gone_or_replaced(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        for pid in (201, 301):
+            self.assertTrue(self._rpc(sock_path, pid, {"action": "register"})["ok"])
+        h = hashlib.sha256(b"liveness").hexdigest()
+        self.assertTrue(self._rpc(sock_path, 201, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
+        self.assertEqual(self._rpc(sock_path, 301, {"action": "verify", "sha256": h})["mark"], "above")
+
+        # Same pid reused by a different process (new start time).
+        self.procs[201] = _make_proc(201, 200, "claude", start_time=999)
+        gone = self._rpc(sock_path, 301, {"action": "verify", "sha256": h})
+        self.assertEqual(gone["mark"], "unknown")
+        self.assertIsNone(gone["sender"])
+
+    def test_above_needs_lower_level_than_receiver(self) -> None:
+        # sibling claims leaf as its parent, but both are L2: ancestor yet not above.
+        (self.levels_dir / "sibling").write_text("LOOPKIT_LEVEL=L2\nLOOPKIT_PARENT=leaf\n", encoding="utf-8")
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        for pid in (301, 401):
+            self.assertTrue(self._rpc(sock_path, pid, {"action": "register"})["ok"])
+        h = hashlib.sha256(b"equal level").hexdigest()
+        self.assertTrue(self._rpc(sock_path, 301, {"action": "stamp", "to": "sibling", "sha256": h})["ok"])
+        self.assertEqual(self._rpc(sock_path, 401, {"action": "verify", "sha256": h})["mark"], "not_above")
+
+    def test_server_busy_when_workers_are_saturated(self) -> None:
+        srv = self._start_server(max_workers=1, read_timeout=5.0)
+        # inflight capacity is max_workers * 2 = 2: hold both slots with silent connections.
+        for _ in range(2):
+            held = _connect_unix(srv.socket_path)
+            self.addCleanup(held.close)
+        time.sleep(0.3)
+        resp = self._rpc(srv.socket_path, 101, {"action": "list"})
+        self.assertFalse(resp["ok"])
+        self.assertEqual(resp["reason"], "server_busy")
+        self.assertEqual(set(resp.keys()), {"ok", "reason", "peer_pid"})
+        self.assertIn("server_busy", [line.get("reason") for line in _read_audit_lines(self.home)])
 
     def test_stamp_expires_after_10_minutes_and_is_bounded(self) -> None:
         srv = self._start_server(stamp_ttl=600.0, max_stamps=3)
