@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """loopkit code-edit guard: a PreToolUse hook (Edit, Write, MultiEdit, NotebookEdit): chief (L0), L1 and lead (L2)
-main threads write no repo code; an epic/worker (L3) may write code in its own linked git worktree, never on the default branch.
+main threads write no repo code; an epic/worker (L3) may write code in its own linked git worktree or a sibling
+linked worktree of the same repo in the same parent folder, never on the default branch.
 
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) a write to a file in a git working tree when
   - the session has a level (L0-L3, see level.py), and
   - the call is the main thread's (`agent_id` unset), and
-  - it is not L3 in its own linked git worktree on a non-default branch.
+  - it is not L3 in its own linked git worktree (or a sibling linked worktree of the same repo) on a non-default branch.
 Allowed by path relative to the repo top: <plans_dir>/ (config.py, default docs/plans),
 docs/superpowers/plans/ and .claude/loopkit/; the pages folder (LOOPKIT_PAGES, else <git-common-dir>/loopkit/pages),
 which is inside .git/ (the rest of .git/ is refused); and any path in no git tree (scratch, memory). A session
@@ -85,14 +86,28 @@ def check_write(path):
 
 
 def own_worktree_code_allowed(cwd, top, git_dir, common, rel):
-    """Whether an L3 (epic/worker) session may write code here: its own linked worktree, never .git or default branch."""
+    """Whether an L3 (epic/worker) session may write code here: its own or a sibling linked worktree of the same repo, never .git or default branch."""
     if top is None or rel == ".git" or rel.startswith(".git/"):
         return False
-    if not git_dir or not common or os.path.realpath(git_dir) == os.path.realpath(common):
+    rt_top, rt_git_dir, rt_common = os.path.realpath(top), os.path.realpath(git_dir), os.path.realpath(common)
+    if not git_dir or not common or rt_git_dir == rt_common:
         return False  # must be a linked git worktree, not the main checkout
-    s = git(cwd, "--show-toplevel")
-    if s.returncode != 0 or os.path.realpath(s.stdout.strip()) != os.path.realpath(top):
-        return False  # must belong to this session's own worktree
+    s = git(cwd, "--show-toplevel", "--git-dir", "--git-common-dir")
+    parts = s.stdout.splitlines()
+    cwd_top = parts[0].strip() if len(parts) > 0 else ""
+    cwd_git_dir = parts[1].strip() if len(parts) > 1 else ""
+    cwd_common = parts[2].strip() if len(parts) > 2 else ""
+    if s.returncode != 0 or not cwd_top or not cwd_git_dir or not cwd_common:
+        return False
+    rt_cwd_top = os.path.realpath(cwd_top)
+    rt_cwd_git_dir = os.path.realpath(cwd_git_dir)
+    rt_cwd_common = os.path.realpath(cwd_common)
+    if rt_cwd_git_dir == rt_cwd_common:
+        return False  # session cwd must itself be a linked git worktree
+    same_wt = rt_top == rt_cwd_top
+    sibling_wt = rt_common == rt_cwd_common and os.path.dirname(rt_top) == os.path.dirname(rt_cwd_top)
+    if not (same_wt or sibling_wt):
+        return False  # must belong to this session's own worktree or a sibling linked worktree in the same parent folder
     br = subprocess.run(["git", "-C", top, "symbolic-ref", "--short", "-q", "HEAD"], capture_output=True, text=True,
                         timeout=GIT_SECONDS)
     branch = br.stdout.strip()
