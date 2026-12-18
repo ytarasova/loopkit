@@ -103,10 +103,54 @@ class PatternTests(unittest.TestCase):
 
     def test_worst_case_lines_are_fast(self):
         import time
-        for line in ("a" * 20000, "abcdefghijklmnopqrstuvwx-" * 800, "-" * 20000, "a-" * 10000):
-            t = time.process_time()
-            hits(diff("a.md", added=[line]))
-            self.assertLess(time.process_time() - t, 5, line[:30])
+
+        def best(line):
+            text = diff("a.md", added=[line])
+            runs = []
+            for _ in range(3):
+                t = time.process_time()
+                hits(text)
+                runs.append(time.process_time() - t)
+            return min(runs)
+
+        pairs = (
+            ("a" * 5000, "a" * 20000),
+            ("abcdefghijklmnopqrstuvwx-" * 200, "abcdefghijklmnopqrstuvwx-" * 800),
+            ("-" * 5000, "-" * 20000),
+            ("a-" * 2500, "a-" * 10000),
+        )
+        for short, long in pairs:
+            short_t, long_t = best(short), best(long)
+            self.assertLessEqual(
+                long_t, short_t * 4 * 2,
+                f"{long[:30]!r}: {long_t:.4f}s vs 4x {short_t:.4f}s ({long_t / (short_t or 1e-9):.2f}x)",
+            )
+
+    def test_hyphenated_lookbehind_matches_old_pattern(self):
+        import random
+        import re
+        import string
+
+        old = re.compile(r"[a-z]+(?:-[a-z]+)+")
+        rng = random.Random(7)
+        alphabet = string.ascii_lowercase + "- 1."
+        fixed = (
+            "", "-", "a-", "-a", "a--b", "ab-cd-ef gh-ij", "a1b-c",
+            "-ab", "ab-", "--", "a--b-", "-ab-cd",
+            "é-a", "a-é", "éa-b", "ñ" * 20, "ññ-a", "a-ññ",
+            "Ab-cd", "AB-CD",
+            "a" * 3000 + "-b", "a" * 3000,
+        )
+        samples = list(fixed) + [
+            "".join(rng.choices(alphabet, k=rng.randint(0, 40)))
+            for _ in range(3000)
+        ]
+        for s in samples:
+            self.assertEqual(
+                [m.group() for m in check.HYPHENATED.finditer(s)],
+                [m.group() for m in old.finditer(s)],
+                s[:60],
+            )
 
     def test_patterns_file_holds_only_hashes_for_named_words(self):
         import hashlib

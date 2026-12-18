@@ -20,6 +20,7 @@ SPAN = 24  # longest substring hashed for a glued word; fixed, so it says nothin
 PATTERN_FILE = ".github/privacy/patterns.txt"  # holds the patterns themselves
 PLUGIN_JSON = ".claude-plugin/plugin.json"  # its author object names the handle on purpose
 HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+HYPHENATED = re.compile(r"(?<![a-z])[a-z]+(?:-[a-z]+)+")  # lookbehind stops quadratic rescan of a long dash-free letter run
 
 
 def load_patterns(path=PATTERNS):
@@ -43,7 +44,7 @@ def _glued(text):
         for n in range(3, SPAN + 1):
             for i in range(len(run) - n + 1):
                 yield run[i:i + n]
-    for m in re.finditer(r"[a-z]+(?:-[a-z]+)+", text):
+    for m in HYPHENATED.finditer(text):
         parts = m.group().split("-")
         for a, b in zip(parts, parts[1:]):
             for i in range(max(0, len(a) - SPAN), len(a)):
