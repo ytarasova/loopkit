@@ -378,6 +378,46 @@ class SessionRegistry:
         return "not_above"
 
 
+def _effective_mark(mark: str, sender_card: Mapping[str, Any] | None, sender_pid: Any = None) -> str:
+    """The mark the client prints: unknown unless the sender has a valid name, an L0..L3 level and the asked pid (as the client's _sender_ok)."""
+    if mark not in ("above", "not_above") or sender_card is None:
+        return "unknown"
+    spid = sender_card.get("pid")
+    if not (type(spid) is int and type(sender_pid) is int and spid == sender_pid):
+        return "unknown"
+    name, level = sender_card.get("name"), sender_card.get("level")
+    if not (isinstance(name, str) and peer.SESSION_NAME_RE.fullmatch(name) and name.strip() != "" and name not in (".", "..")):
+        return "unknown"
+    if not (isinstance(level, str) and re.fullmatch(r"L[0-3]", level)):
+        return "unknown"
+    return mark
+
+
+def _hive_audit_fields(req: Mapping[str, Any], mark: str, sender_card: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Audit fields for the old hive's claim about a verify: audit-only, it never changes the answer.
+
+    The shadow count is a MEASUREMENT of how often the old hive and this daemon agree, not a defense against a
+    malicious registered session: the claim comes from the caller, and a same-user session can send any claim.
+    `agree` compares the claim with `daemon_mark`, the mark a client would print (unknown for a sender with no
+    valid name or level); a real stamp matched only when `daemon_mark` is above or not_above.
+    """
+    if "hive" not in req:
+        return {}
+    claim = req["hive"]
+    if not (isinstance(claim, dict) and set(claim) == {"mark", "sender"}):
+        return {"hive": "invalid"}
+    hmark, hsender = claim["mark"], claim["sender"]
+    if not isinstance(hmark, str) or hmark not in ("above", "not_above", "unknown"):
+        return {"hive": "invalid"}
+    if hsender is not None and not (
+        isinstance(hsender, str) and peer.SESSION_NAME_RE.fullmatch(hsender) and hsender.strip() != "" and hsender not in (".", "..")
+    ):
+        return {"hive": "invalid"}
+    eff = _effective_mark(mark, sender_card, req.get("sender_pid"))
+    expect = sender_card["name"] if eff != "unknown" and sender_card else None
+    return {"hive_mark": hmark, "hive_sender": hsender, "daemon_mark": eff, "agree": hmark == eff and hsender == expect}
+
+
 class PeerSocketServer:
     """Bounded threaded Unix socket server for `<home>/peer.sock`."""
 
@@ -696,6 +736,7 @@ class PeerSocketServer:
                     sha256=req.get("sha256"),
                     sender_pid=req.get("sender_pid"),
                 )
+                sender_name = sender_card["name"] if sender_card else None
                 self._audit_event({
                     "event": "verify",
                     "outcome": "ok",
@@ -705,7 +746,8 @@ class PeerSocketServer:
                     "sha256": norm_sha,
                     "mark": mark,
                     "sender_session_id": sender_card["session_id"] if sender_card else None,
-                    "sender_name": sender_card["name"] if sender_card else None,
+                    "sender_name": sender_name,
+                    **_hive_audit_fields(req, mark, sender_card),
                 })
                 self._send_json(conn, {"ok": True, "mark": mark, "sender": sender_card})
         except peer.PeerIdentityError as exc:

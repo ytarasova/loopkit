@@ -96,6 +96,9 @@ def _read_audit_lines(home: Path) -> list[dict[str, object]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+_ABSENT = object()
+
+
 class _FakeClock:
     def __init__(self, initial: float = 1000.0) -> None:
         self.now = initial
@@ -381,6 +384,103 @@ class PeerRegistryServerTests(unittest.TestCase):
         replay = self._verify(sock_path, 301, h, 101)
         self.assertEqual(replay["mark"], "unknown")
         self.assertIsNone(replay["sender"])
+
+    def _hive_verify(self, sock_path: Path, text: bytes, hive: object, *, stamp: bool = True, sender_pid: int = 101) -> tuple[dict[str, object], dict[str, object]]:
+        """Stamp sender -> leaf (unless stamp is False), verify with a hive claim; return (reply, last audit line)."""
+        h = hashlib.sha256(text).hexdigest()
+        if stamp:
+            self.assertTrue(self._rpc(sock_path, sender_pid, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
+        req: dict[str, object] = {"action": "verify", "sha256": h, "sender_pid": sender_pid}
+        if hive is not _ABSENT:
+            req["hive"] = hive
+        reply = self._rpc(sock_path, 301, req)
+        return reply, _read_audit_lines(self.home)[-1]
+
+    def test_hive_claim_agree_disagree_absent_invalid(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 101, 301)
+        _, line = self._hive_verify(sock_path, b"a", {"mark": "above", "sender": "boss"})
+        self.assertEqual((line["hive_mark"], line["hive_sender"], line["agree"]), ("above", "boss", True))
+        _, line = self._hive_verify(sock_path, b"b", {"mark": "not_above", "sender": "boss"})
+        self.assertIs(line["agree"], False)
+        _, line = self._hive_verify(sock_path, b"c", {"mark": "above", "sender": "other"})
+        self.assertIs(line["agree"], False)
+        _, line = self._hive_verify(sock_path, b"d", {"mark": "above", "sender": None})
+        self.assertIs(line["agree"], False)
+        # unknown on both sides, both senders null: agreement
+        _, line = self._hive_verify(sock_path, b"e", {"mark": "unknown", "sender": None}, stamp=False)
+        self.assertEqual((line["mark"], line["hive_mark"], line["hive_sender"], line["agree"]), ("unknown", "unknown", None, True))
+        # no claim: no claim fields at all
+        _, line = self._hive_verify(sock_path, b"f", _ABSENT)
+        for key in ("hive", "hive_mark", "hive_sender", "daemon_mark", "agree"):
+            self.assertNotIn(key, line)
+        # invalid claims are ignored and noted
+        for n, bad in enumerate((
+            "above", [], {"mark": "above"}, {"mark": "maybe", "sender": None}, {"mark": "above", "sender": 5},
+            {"mark": "above", "sender": "x" * 65}, {"mark": "above", "sender": "boss", "extra": 1}, {"mark": 1, "sender": None}, None,
+            {"mark": "above", "sender": "."}, {"mark": "above", "sender": ".."}, {"mark": "above", "sender": ""},
+            {"mark": "above", "sender": "   "}, {"mark": "above", "sender": "boss\n"}, {"mark": ["above"], "sender": None},
+        )):
+            reply, line = self._hive_verify(sock_path, f"bad{n}".encode(), bad)
+            self.assertEqual(reply["mark"], "above", bad)
+            self.assertEqual(line["hive"], "invalid", bad)
+            for key in ("hive_mark", "hive_sender", "daemon_mark", "agree"):
+                self.assertNotIn(key, line)
+
+    def test_hive_claim_never_changes_mark_or_single_use(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 101, 301)
+        lie = {"mark": "not_above", "sender": "leaf"}
+        reply, _ = self._hive_verify(sock_path, b"x", lie)
+        self.assertEqual(reply["mark"], "above")
+        self.assertEqual(reply["sender"]["name"], "boss")  # type: ignore[index]
+        self.assertEqual(set(reply), {"ok", "mark", "sender"})
+        replay, _ = self._hive_verify(sock_path, b"x", {"mark": "above", "sender": "boss"}, stamp=False)
+        self.assertEqual(replay["mark"], "unknown")
+        # a claimed "above" cannot make an unstamped text above
+        fake, _ = self._hive_verify(sock_path, b"never stamped", {"mark": "above", "sender": "boss"}, stamp=False)
+        self.assertEqual(fake["mark"], "unknown")
+
+    def test_hive_audit_line_has_no_text(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 101, 301)
+        secret = b"TOP_SECRET_HIVE_TEXT"
+        self._hive_verify(sock_path, secret, {"mark": "above", "sender": "boss"})
+        raw = (self.home / "audit.jsonl").read_text(encoding="utf-8")
+        self.assertNotIn(secret.decode(), raw)
+        self.assertIn(hashlib.sha256(secret).hexdigest(), raw)
+
+    def test_invalid_hive_claim_is_never_written_to_the_audit_file(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 101, 301)
+        canary = "CANARY_IN_CLAIM_9f3a"
+        for n, claim in enumerate((
+            {"mark": "above", "sender": canary + "\n"}, {"mark": canary, "sender": None},
+            {"mark": "above", "sender": "boss", canary: 1}, [canary], canary,
+        )):
+            self._hive_verify(sock_path, f"canary{n}".encode(), claim)
+        self.assertNotIn(canary, (self.home / "audit.jsonl").read_text(encoding="utf-8"))
+
+    def test_hive_agree_uses_the_effective_mark(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 601, 301)  # 601 is a registered session with no level record
+        _, line = self._hive_verify(sock_path, b"u1", {"mark": "unknown", "sender": None}, sender_pid=601)
+        self.assertEqual((line["mark"], line["daemon_mark"], line["agree"]), ("not_above", "unknown", True))
+        _, line = self._hive_verify(sock_path, b"u2", {"mark": "not_above", "sender": "plain"}, sender_pid=601)
+        self.assertEqual((line["daemon_mark"], line["agree"]), ("unknown", False))
+        self._register(sock_path, 101)
+        _, line = self._hive_verify(sock_path, b"u3", {"mark": "above", "sender": "boss"})
+        self.assertEqual((line["daemon_mark"], line["agree"]), ("above", True))
+        _, line = self._hive_verify(sock_path, b"u4", {"mark": "unknown", "sender": None}, stamp=False)
+        self.assertEqual((line["daemon_mark"], line["agree"]), ("unknown", True))
+        # a forged-looking "above" on an unstamped text is a mismatch, never an agreement
+        _, line = self._hive_verify(sock_path, b"u5", {"mark": "above", "sender": "boss"}, stamp=False)
+        self.assertEqual((line["daemon_mark"], line["agree"]), ("unknown", False))
 
     def test_stamp_is_bound_to_its_sender(self) -> None:
         srv = self._start_server()
@@ -1050,6 +1150,49 @@ class ServerServeIntegrationTests(unittest.TestCase):
 
             self.assertEqual(err_box, [])
             self.assertFalse((home / "peer.sock").exists())
+
+
+class EffectiveMarkTests(unittest.TestCase):
+    """The mark a client prints, and the hive agreement computed from it, for sender cards of every shape."""
+
+    @staticmethod
+    def _card(name: object, level: object, pid: object = 7) -> dict[str, object]:
+        return {"name": name, "level": level, "pid": pid}
+
+    def test_unknown_unless_name_level_pid_and_a_real_mark_are_all_valid(self) -> None:
+        eff = registry._effective_mark
+        self.assertEqual(eff("above", self._card("boss", "L0"), 7), "above")
+        self.assertEqual(eff("not_above", self._card("boss", "L3"), 7), "not_above")
+        for mark, card, pid in (
+            ("above", self._card("boss", None), 7), ("above", self._card("boss", "L4"), 7), ("above", self._card("boss", "l0"), 7),
+            ("above", self._card("   ", "L0"), 7), ("above", self._card(".", "L0"), 7), ("above", self._card("..", "L0"), 7),
+            ("above", self._card("a/b", "L0"), 7), ("above", self._card(None, "L0"), 7),
+            ("above", self._card("boss", "L0", pid=8), 7), ("above", self._card("boss", "L0", pid=True), 1),
+            ("above", self._card("boss", "L0", pid=1), True), ("above", self._card("boss", "L0", pid=7), 7.0),
+            ("above", self._card("boss", "L0", pid="7"), 7),("above", self._card("boss", "L0", pid=None), None),
+            ("unknown", self._card("boss", "L0"), 7), ("maybe", self._card("boss", "L0"), 7), ("above", None, 7),
+        ):
+            self.assertEqual(eff(mark, card, pid), "unknown", (mark, card, pid))  # type: ignore[arg-type]
+
+    def test_agree_needs_the_name_only_when_the_effective_mark_is_known(self) -> None:
+        def fields(claim: object, mark: str, card: dict[str, object] | None, pid: object = 7) -> dict[str, object]:
+            return registry._hive_audit_fields({"hive": claim, "sender_pid": pid}, mark, card)
+
+        boss = self._card("boss", "L0")
+        got = fields({"mark": "above", "sender": "boss"}, "above", boss)  # a levelled sender with a valid name
+        self.assertEqual((got["daemon_mark"], got["agree"]), ("above", True))
+        for card in (self._card("boss", None), self._card("   ", "L0"), self._card(".", "L0"), self._card("boss", "L4")):
+            # unknown to the client: the old hive must claim unknown with no sender; the card's name must not leak into the comparison
+            got = fields({"mark": "unknown", "sender": None}, "not_above", card)
+            self.assertEqual((got["daemon_mark"], got["agree"]), ("unknown", True), card)
+            got = fields({"mark": "not_above", "sender": "boss"}, "not_above", card)
+            self.assertEqual((got["daemon_mark"], got["agree"]), ("unknown", False), card)
+        got = fields({"mark": "unknown", "sender": "boss"}, "unknown", boss)
+        self.assertEqual((got["daemon_mark"], got["agree"]), ("unknown", False))
+        # the asked pid, not the card's own, decides: a different pid and a bool pid are both unknown
+        for card, pid in ((self._card("boss", "L0", pid=8), 7), (self._card("boss", "L0", pid=1), True)):
+            got = fields({"mark": "above", "sender": "boss"}, "above", card, pid=pid)
+            self.assertEqual((got["daemon_mark"], got["agree"]), ("unknown", False), (card, pid))
 
 
 if __name__ == "__main__":

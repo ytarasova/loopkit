@@ -25,7 +25,7 @@ import sys
 import tempfile
 import threading
 import time
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 import unittest
 from unittest import mock
@@ -1161,8 +1161,10 @@ class A2AClientTests(unittest.TestCase):
         for cmd in ("serve", "send", "wait", "steer", "cancel", "status", "smoke"):
             self.assertIn(f"<base>/../../scripts/a2a.py {cmd}", text)
         self.assertIn("~/.loopkit/a2a/allow.txt", text)
-        for cmd in ("sessions", "register", "stamp", "verify"):
+        for cmd in ("sessions", "register", "stamp", "verify", "shadow-report"):
             self.assertIn(f"<base>/../../scripts/a2a.py {cmd}", text)
+        for word in ("stamped=", "invalid=", "bad=", "truncated=", "daemon_mark", "measurement"):
+            self.assertIn(word, text)
 
 
 class PeerClientTests(unittest.TestCase):
@@ -1283,6 +1285,257 @@ class PeerClientTests(unittest.TestCase):
         self.reply = json.dumps({"ok": True, "mark": "unknown", "sender": None}).encode() + b"\n"
         res = self._run("verify", "--sha256", digest, "--sender-pid", "77")
         self.assertEqual((res.returncode, res.stdout.strip()), (4, "mark unknown"))
+
+    def test_verify_hive_flags_pass_through_and_change_nothing(self) -> None:
+        sender = {"name": "boss", "level": "L1", "parent": None, "pid": 77, "pane_id": "%0"}
+        self._serve({"ok": True, "mark": "above", "sender": sender})
+        base = ("verify", "--sha256", "0" * 64, "--sender-pid", "77")
+        plain = self._run(*base)
+        res = self._run(*base, "--hive-mark", "not_above", "--hive-sender", "someone else")
+        self.assertEqual((res.returncode, res.stdout), (plain.returncode, plain.stdout))
+        self.assertEqual(self.requests[-1]["hive"], {"mark": "not_above", "sender": "someone else"})
+        self.assertNotIn("hive", self.requests[0])
+        self._run(*base, "--hive-mark", "unknown")
+        self.assertEqual(self.requests[-1]["hive"], {"mark": "unknown", "sender": None})
+        count = len(self.requests)
+        for extra in (("--hive-mark", "maybe"), ("--hive-mark", "above", "--hive-sender", "a/b"),
+                      ("--hive-mark", "above", "--hive-sender", "x" * 65), ("--hive-sender", "boss"),
+                      ("--hive-mark", "above", "--hive-sender", "   "), ("--hive-mark", "above", "--hive-sender", "."),
+                      ("--hive-mark", "above", "--hive-sender", ".."), ("--hive-mark", "above", "--hive-sender", "")):
+            bad = self._run(*base, *extra)
+            self.assertEqual(bad.returncode, 2, extra)
+            self.assertNotEqual(bad.stderr, "")
+        self.assertEqual(len(self.requests), count)
+
+    def test_verify_usage_error_comes_before_the_text_is_read(self) -> None:
+        self._serve({"ok": True, "mark": "unknown", "sender": None})
+        missing = os.path.join(self.home, "nope.txt")
+        for digest in (("--text-file", missing), ("--sha256", "zz")):
+            res = self._run("verify", *digest, "--sender-pid", "77", "--hive-sender", "boss")
+            self.assertEqual(res.returncode, 2, res.stderr)
+        self.assertEqual(self.requests, [])
+
+    def _audit(self, lines: list[object], raw_tail: bytes = b"") -> None:
+        with open(os.path.join(self.home, "audit.jsonl"), "wb") as fh:
+            for item in lines:
+                fh.write((item if isinstance(item, str) else json.dumps(item)).encode() + b"\n")
+            fh.write(raw_tail)
+        os.chmod(os.path.join(self.home, "audit.jsonl"), 0o600)
+
+    @staticmethod
+    def _v(agree: object, t: str, mark: object = "above", **extra: object) -> dict[str, object]:
+        return {"time": t, "event": "verify", "outcome": "ok", "agree": agree, "daemon_mark": mark, **extra}
+
+    def _report(self) -> str:
+        res = self._run("shadow-report")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return res.stdout.strip()
+
+    def test_shadow_report_counts_and_mismatch_restarts_run(self) -> None:
+        v = self._v
+        self._audit([
+            v(True, "t1"), {"time": "t2", "event": "verify", "outcome": "ok"},  # no claim: not compared
+            v(False, "t3"), v(True, "t4", "unknown"), "not json", "[1,2]", '"str"', "   ",
+            {"time": "t5", "event": "refusal", "action": "verify", "reason": "x"},
+            {"time": "t6", "event": "refusal", "action": "stamp", "reason": "x"},
+            {"time": "t7", "event": "refusal", "action": None, "reason": "x"},
+            {"time": "t8", "event": "stamp", "outcome": "ok"},
+            v(True, "t9", "not_above"), v(False, "t10"), v("yes", "t11"), v(True, "t12"), v(True, "t13", "unknown"),
+        ], raw_tail=b'{"time":"partial')
+        # bad: "not json", "[1,2]", '"str"' and the cut last line; "   " is blank; v("yes") is a verify line without a bool
+        self.assertEqual(self._report(), "compared=7 agree=5 mismatch=2 consecutive=2 stamped=3 invalid=0 bad=4 truncated=0 last_mismatch=t10 spoof_refused=2")
+        self._audit([v(True, "a"), v(True, "b", "unknown")])
+        self.assertEqual(self._report(), "compared=2 agree=2 mismatch=0 consecutive=2 stamped=1 invalid=0 bad=0 truncated=0 last_mismatch=none spoof_refused=0")
+        self._audit([])
+        self.assertEqual(self._report(), "compared=0 agree=0 mismatch=0 consecutive=0 stamped=0 invalid=0 bad=0 truncated=0 last_mismatch=none spoof_refused=0")
+
+    def test_shadow_report_ignores_non_verify_lines_int_agree_and_unknown_marks(self) -> None:
+        v = self._v
+        self._audit([
+            {"time": "a", "event": "list", "outcome": "ok", "agree": True, "daemon_mark": "above"},
+            {"time": "b", "event": "register", "outcome": "ok", "agree": True, "daemon_mark": "above"},
+            {"time": "c", "event": "stamp", "outcome": "ok", "agree": False, "daemon_mark": "above"},
+            v(1, "d"), v(0, "e"), v(True, "f", "maybe"), v(True, "g", None),
+            {"time": "h", "event": "verify", "outcome": "refused", "agree": True, "daemon_mark": "above"},
+            {"time": "i", "event": "verify", "agree": True, "daemon_mark": "above"},
+        ])
+        self.assertEqual(self._report(), "compared=0 agree=0 mismatch=0 consecutive=0 stamped=0 invalid=0 bad=0 truncated=0 last_mismatch=none spoof_refused=0")
+
+    def test_shadow_report_invalid_claim_resets_the_run_and_a_timeless_mismatch_prints_dash(self) -> None:
+        v = self._v
+        self._audit([v(True, "a"), v(True, "b"), {"time": "c", "event": "verify", "outcome": "ok", "hive": "invalid"}, v(True, "d")])
+        self.assertEqual(self._report(), "compared=3 agree=3 mismatch=0 consecutive=1 stamped=3 invalid=1 bad=0 truncated=0 last_mismatch=none spoof_refused=0")
+        self._audit([v(True, "a"), {"event": "verify", "outcome": "ok", "agree": False, "daemon_mark": "above"}])
+        self.assertTrue(self._report().endswith("last_mismatch=- spoof_refused=0"))
+
+    def test_shadow_report_unreadable_is_exit_1(self) -> None:
+        self.assertEqual(self._run("shadow-report").returncode, 1)  # missing
+        path = os.path.join(self.home, "audit.jsonl")
+        target = os.path.join(self.home, "real.jsonl")
+        with open(target, "w") as fh:
+            fh.write('{"event":"verify","agree":true}\n')
+        os.chmod(target, 0o600)  # so only O_NOFOLLOW can refuse the link
+        os.symlink(target, path)
+        res = self._run("shadow-report")
+        self.assertEqual(res.returncode, 1)
+        self.assertNotIn("compared", res.stdout)
+        os.unlink(path)
+        os.mkdir(path)
+        self.assertEqual(self._run("shadow-report").returncode, 1)
+        os.rmdir(path)
+        self._audit([self._v(True, "a")])
+        os.chmod(path, 0o644)  # the log must be exactly 0600
+        res = self._run("shadow-report")
+        self.assertEqual(res.returncode, 1)
+        self.assertNotIn("compared", res.stdout)
+        os.chmod(path, 0o600)
+        self.assertIn("compared=1", self._report())
+
+    def test_shadow_report_refuses_a_foreign_owner(self) -> None:
+        self._audit([self._v(True, "a")])
+        mod = _load_a2a_module()
+        real_fstat = os.fstat
+
+        def fstat_owned_by_other(*, home: bool, log: bool) -> Any:
+            def fake(fd: int) -> Any:
+                st = real_fstat(fd)
+                foreign = home if stat.S_ISDIR(st.st_mode) else log
+                return SimpleNamespace(st_mode=st.st_mode, st_size=st.st_size, st_uid=st.st_uid + 1 if foreign else st.st_uid)
+            return fake
+
+        def run(**foreign: bool) -> tuple[int, str, str]:
+            with mock.patch.dict(os.environ, {"LOOPKIT_A2A_HOME": self.home}), mock.patch.object(os, "fstat", fstat_owned_by_other(**foreign)):
+                with mock.patch("sys.stdout") as out, mock.patch("sys.stderr") as err:
+                    code = mod.main(["shadow-report"])
+            return code, "".join(c.args[0] for c in out.write.call_args_list), "".join(c.args[0] for c in err.write.call_args_list)
+
+        code, stdout, _ = run(home=False, log=False)
+        self.assertEqual(code, 0)
+        self.assertIn("compared=1", stdout)
+        for foreign, message in (({"home": True, "log": False}, "home is not"), ({"home": False, "log": True}, "audit log is not")):
+            code, stdout, stderr = run(**foreign)  # each owner check alone refuses
+            self.assertEqual(code, 1, foreign)
+            self.assertNotIn("compared", stdout)
+            self.assertIn(message, stderr, foreign)
+
+    def test_shadow_report_refuses_a_symlinked_or_open_home(self) -> None:
+        self._audit([self._v(True, "a")])
+        link = os.path.join(self._mkdtemp(), "home")
+        os.symlink(self.home, link)
+        res = self._run("shadow-report", home=link)
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertNotIn("compared", res.stdout)
+        os.chmod(self.home, 0o755)
+        try:
+            res = self._run("shadow-report")
+            self.assertEqual(res.returncode, 1, res.stderr)
+            self.assertNotIn("compared", res.stdout)
+        finally:
+            os.chmod(self.home, 0o700)
+
+    def test_shadow_report_excludes_bytes_beyond_the_size_it_saw(self) -> None:
+        first = json.dumps(self._v(True, "a")).encode() + b"\n"
+        self._audit([self._v(True, "a"), self._v(False, "b"), self._v(True, "c")])
+        mod = _load_a2a_module()
+        real_fstat = os.fstat
+
+        def small(fd: int) -> Any:  # the log "grew" by two lines after the size was taken
+            st = real_fstat(fd)
+            return SimpleNamespace(st_mode=st.st_mode, st_uid=st.st_uid, st_size=len(first) if stat.S_ISREG(st.st_mode) else st.st_size)
+
+        real_read = os.read
+
+        def short_read(fd: int, n: int) -> bytes:  # several reads, so a request that ignores what was already read over-reads
+            return real_read(fd, min(n, len(first) - 10))
+
+        with mock.patch.dict(os.environ, {"LOOPKIT_A2A_HOME": self.home}), mock.patch.object(os, "fstat", small), mock.patch.object(os, "read", short_read), mock.patch("sys.stdout") as out:
+            self.assertEqual(mod.main(["shadow-report"]), 0)
+        self.assertIn("compared=1 agree=1 mismatch=0 consecutive=1 stamped=1 invalid=0 bad=0 ", "".join(c.args[0] for c in out.write.call_args_list))
+
+    def test_shadow_report_a_log_that_changes_while_it_reads_fails_closed(self) -> None:
+        self._audit([self._v(True, "a"), self._v(True, "b")])
+        mod = _load_a2a_module()
+        real_fstat = os.fstat
+
+        def run(factor: int) -> tuple[int, str, str]:
+            def big(fd: int) -> Any:  # the log "shrank" after the size was taken
+                st = real_fstat(fd)
+                return SimpleNamespace(st_mode=st.st_mode, st_uid=st.st_uid, st_size=st.st_size * factor if stat.S_ISREG(st.st_mode) else st.st_size)
+
+            with mock.patch.dict(os.environ, {"LOOPKIT_A2A_HOME": self.home}), mock.patch.object(os, "fstat", big):
+                with mock.patch("sys.stdout") as out, mock.patch("sys.stderr") as err:
+                    code = mod.main(["shadow-report"])
+            return code, "".join(c.args[0] for c in out.write.call_args_list), "".join(c.args[0] for c in err.write.call_args_list)
+
+        code, stdout, stderr = run(3)  # early EOF
+        self.assertEqual(code, 1)
+        self.assertEqual(stdout, "")
+        self.assertIn("error: audit file changed while reading", stderr)
+        # a log over the window that shrank below the start of the window: the seek lands past the end
+        with open(os.path.join(self.home, "audit.jsonl"), "wb") as fh:
+            fh.write(b"x\n")
+        code, stdout, stderr = run(3 << 20)
+        self.assertEqual((code, stdout), (1, ""))
+        self.assertIn("error: audit file changed while reading", stderr)
+
+    def test_shadow_report_a_log_of_exactly_the_window_is_not_truncated(self) -> None:
+        tail = 4 << 20
+        a = json.dumps(self._v(True, "a")).encode() + b"\n"
+        path = os.path.join(self.home, "audit.jsonl")
+        for extra, truncated in ((0, 0), (1, 1)):
+            with open(path, "wb") as fh:
+                fh.write(a + b"x" * (tail - len(a) - 1 + extra) + b"\n")
+            os.chmod(path, 0o600)
+            self.assertEqual(os.path.getsize(path), tail + extra)
+            self.assertIn(f"bad=1 truncated={truncated} ", self._report())
+
+    def test_shadow_report_unreadable_lines_are_bad_not_compared(self) -> None:
+        # json.loads(bytes) would accept a raw surrogate (surrogatepass); a strict utf-8 decode must not
+        surrogate = b'{"time":"s","event":"verify","outcome":"ok","agree":true,"daemon_mark":"above","x":"\xed\xa0\x80"}\n'
+        nan = b'{"time":"n","event":"verify","outcome":"ok","agree":true,"daemon_mark":"above","x":NaN}\n'
+        self._audit([self._v(True, "a")], raw_tail=b"\xc3\x28 not utf-8\n" + surrogate + nan + b"[" * 500_000 + b"\n")  # deep enough for a RecursionError
+        self.assertEqual(self._report(), "compared=1 agree=1 mismatch=0 consecutive=1 stamped=1 invalid=0 bad=4 truncated=0 last_mismatch=none spoof_refused=0")
+
+    def test_shadow_report_a_broken_claim_counts_only_on_an_ok_line(self) -> None:
+        self._audit([{"event": "verify", "outcome": "refused", "hive": "invalid"}, {"event": "verify", "hive": "invalid"}])
+        self.assertIn("invalid=0 bad=0", self._report())
+
+    def test_shadow_report_refuses_a_fifo_without_hanging(self) -> None:
+        os.mkfifo(os.path.join(self.home, "audit.jsonl"), 0o600)
+        res = self._run("shadow-report", timeout=10)
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertNotIn("compared", res.stdout)
+
+    def test_shadow_report_reads_only_the_tail(self) -> None:
+        line = json.dumps(self._v(False, "old")) + "\n"
+        pad = json.dumps({"time": "p", "event": "list", "pad": "x" * 900}) + "\n"
+        with open(os.path.join(self.home, "audit.jsonl"), "wb") as fh:
+            fh.write(line.encode() * 10)  # far outside the last 4 MiB
+            fh.write(pad.encode() * (4 * 1024 * 1024 // len(pad) + 50))
+            fh.write(json.dumps(self._v(True, "new")).encode() + b"\n")
+        os.chmod(os.path.join(self.home, "audit.jsonl"), 0o600)
+        self.assertEqual(self._report(), "compared=1 agree=1 mismatch=0 consecutive=1 stamped=1 invalid=0 bad=0 truncated=1 last_mismatch=none spoof_refused=0")
+
+    def test_shadow_report_keeps_a_complete_first_line_and_drops_a_cut_one(self) -> None:
+        tail = 4 << 20
+        a = json.dumps(self._v(True, "a")).encode() + b"\n"
+        b = json.dumps(self._v(True, "b")).encode() + b"\n"
+        path = os.path.join(self.home, "audit.jsonl")
+
+        def write(head: bytes, window_len: int) -> None:
+            filler = b"x" * (window_len - len(head) - len(a) - len(b) - 1) + b"\n"  # one non-JSON line between a and b
+            with open(path, "wb") as fh:
+                fh.write(head + a + filler + b)
+            os.chmod(path, 0o600)
+
+        # the window opens exactly at the start of line a (the byte before it is a newline): a is complete and counts
+        write(b"q\n", tail + 2)
+        self.assertEqual(os.path.getsize(path), tail + 2)
+        self.assertEqual(self._report(), "compared=2 agree=2 mismatch=0 consecutive=2 stamped=2 invalid=0 bad=1 truncated=1 last_mismatch=none spoof_refused=0")
+        # the window opens 5 bytes into line a: the cut half line is dropped, not counted as bad
+        write(b"", tail + 5)
+        self.assertEqual(os.path.getsize(path), tail + 5)
+        self.assertEqual(self._report(), "compared=1 agree=1 mismatch=0 consecutive=1 stamped=1 invalid=0 bad=1 truncated=1 last_mismatch=none spoof_refused=0")
 
     def test_verify_odd_reply_is_unknown(self) -> None:
         self._serve({"ok": True, "mark": "above"})  # above without a sender
