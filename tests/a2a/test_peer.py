@@ -1,6 +1,6 @@
 """Stdlib integration tests for kernel-backed Unix socket caller identity.
 
-    python3 -W error::DeprecationWarning -m unittest -v tests/test_peer.py
+    python3 -W error::DeprecationWarning -m unittest -v tests/a2a/test_peer.py
 """
 
 from __future__ import annotations
@@ -11,6 +11,8 @@ import json
 import os
 from pathlib import Path
 import select
+import shutil
+import socket
 import socketserver
 import stat
 import struct
@@ -22,7 +24,7 @@ import time
 import unittest
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -445,7 +447,7 @@ class PeerIdentityTests(unittest.TestCase):
 
         by_name = peer.canonicalize_tmux_socket("default")
         tmux_tmp = os.environ.get("TMUX_TMPDIR") or "/tmp"
-        by_path = peer.canonicalize_tmux_socket(f"{tmux_tmp}/tmux-{os.getuid()}/default")
+        by_path = peer.canonicalize_tmux_socket(f"{tmux_tmp}/tmux-{os.geteuid()}/default")
         self.assertEqual(by_name, by_path)
 
     def test_tmux_server_pid_must_be_in_chain(self) -> None:
@@ -480,14 +482,17 @@ class PeerIdentityTests(unittest.TestCase):
             reg.identify(peer.PeerCred(pid=102, uid=os.geteuid()))
         self.assertEqual(id_ctx.exception.reason, "tmux_server_mismatch")
 
+    @unittest.skipUnless(shutil.which("tmux"), "tmux not installed")
     def test_list_tmux_panes_live_dead_and_errors(self) -> None:
         sock = self.tmp / "live_tmux.sock"
+        tmux_env = {k: v for k, v in os.environ.items() if k != "TMUX"}
         self.addCleanup(
             lambda: subprocess.run(
                 ["tmux", "-S", str(sock), "kill-server"],
                 capture_output=True,
                 check=False,
                 timeout=5.0,
+                env=tmux_env,
             )
         )
         start = subprocess.run(
@@ -495,6 +500,7 @@ class PeerIdentityTests(unittest.TestCase):
             capture_output=True,
             text=True,
             timeout=5.0,
+            env=tmux_env,
         )
         self.assertEqual(start.returncode, 0, start.stderr)
 
@@ -514,12 +520,14 @@ class PeerIdentityTests(unittest.TestCase):
             check=True,
             capture_output=True,
             timeout=5.0,
+            env=tmux_env,
         )
         subprocess.run(
             ["tmux", "-S", str(sock), "new-window", "-d", "-t", "alpha-sess", "-n", "deadwin", "true"],
             check=True,
             capture_output=True,
             timeout=5.0,
+            env=tmux_env,
         )
         deadline = time.monotonic() + 3.0
         saw_dead = False
@@ -528,6 +536,7 @@ class PeerIdentityTests(unittest.TestCase):
                 ["tmux", "-S", str(sock), "list-panes", "-a", "-F", "#{pane_dead}"],
                 text=True,
                 timeout=5.0,
+                env=tmux_env,
             )
             if "1" in out.splitlines():
                 saw_dead = True
@@ -548,14 +557,23 @@ class PeerIdentityTests(unittest.TestCase):
 
         class _MockSock:
             def getsockopt(self, level: int, optname: int, buflen: int = 0) -> bytes:
-                del level, optname, buflen
-                if sys.platform == "darwin":
-                    return struct.pack("8I", other_uid, other_uid, 20, other_uid, 20, os.getpid(), 1000, 1)
-                return struct.pack("iII", os.getpid(), other_uid, 0)
+                del buflen
+                if level == peer.SOL_LOCAL and optname == peer.LOCAL_PEERTOKEN:
+                    return struct.pack("5IiII", other_uid, other_uid, 20, other_uid, 20, os.getpid(), 1000, 1)
+                if level == socket.SOL_SOCKET and optname == peer.SO_PEERCRED:
+                    return struct.pack("iII", os.getpid(), other_uid, 0)
+                if level == socket.SOL_SOCKET and peer.SO_PEERPIDFD is not None and optname == peer.SO_PEERPIDFD:
+                    raise OSError("SO_PEERPIDFD unsupported in mock")
+                raise AssertionError(f"unexpected getsockopt({level}, {optname})")
 
         with self.assertRaises(peer.PeerIdentityError) as sock_ctx:
             peer.get_peer_cred(_MockSock())  # type: ignore[arg-type]
         self.assertEqual(sock_ctx.exception.reason, "uid_mismatch")
+
+        with mock.patch.object(peer.sys, "platform", "linux"), mock.patch.object(peer, "SO_PEERPIDFD", 61):
+            with self.assertRaises(peer.PeerIdentityError) as linux_sock_ctx:
+                peer.get_peer_cred(_MockSock())  # type: ignore[arg-type]
+        self.assertEqual(linux_sock_ctx.exception.reason, "uid_mismatch")
 
         procs = {
             10: _make_proc(10, 1, "tmux -S /tmp/t.sock", start_time=50),
