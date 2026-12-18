@@ -47,19 +47,19 @@ python3 <write-goal>/scripts/progress.py <slug> report live <n> --none "<why it 
 `--none "<reason>"` is allowed on `live` and `signal` only, and the reason must not be blank. The command refuses an
 unknown kind, a missing number, a multi-line text, and `--none` anywhere else.
 
-A blocker or decision line is also sent to the parent with SendMessage at once; finish, live and signal lines reach it
+A blocker or decision line is also sent to the parent with hive_send at once; finish, live and signal lines reach it
 in digests (see Messaging). The progress line is the record; the message is the nudge. A report never approves an outcome or records a review.
 Name people by role ("the owner"), and put no email or credential in a report.
 
 ### Messaging
 
-Agents message each other natively, with ListAgents and SendMessage only, never by typing into another session's terminal
-pane (with ade: `ade send`, `tmux send-keys`): that collides with the owner's own typing. The one exception is a slash
-command such as `/reload-plugins`, or a target that is not a Claude session, and then only into an empty input with no
-dialog open. Find a session's address by matching its tmux pane id to the ListAgents row (with ade: `tmux -L ade display -t
-<name> -p '#{pane_id}'`); titles go stale, so never match on them. Look the address up again after any restart. Answer a
-message by sending to its `from` address. Issue-tracker filings and fixed-by reports go to the chief of staff with SendMessage,
-straight from the session that has them or through its L2, never through the L1; the message starts `jira: <what, why, parent, owner, source>` (`linear: …` is still accepted). A subagent reports in its final report and messages no other session.
+Sessions message each other with hive_send, not SendMessage; a session lacking the tool runs /reload-plugins.
+Never type into another session's terminal pane (with ade: `ade send`, `tmux send-keys`): that collides with the owner's
+own typing. The one exception is a slash command such as `/reload-plugins`, or a target that is not a Claude session,
+and then only into an empty input with no dialog open. Issue-tracker filings and fixed-by reports go to the chief of
+staff with `hive_send`, straight from the session that has them or through its L2, never through the L1; the message
+starts `jira: <what, why, parent, owner, source>` (`linear: …` is still accepted). A subagent reports in its final report
+and messages no other session.
 
 Send a message only when it changes what the receiver does next. Each layer is a relay: a blocker, a decision for the
 owner, an owner's ruling, or a missed or moved ETA (new ETA and why) goes at once; everything else, merges and the
@@ -71,8 +71,7 @@ With the hive loaded (the plugin's mod: a session with a level has the `hive_sen
 native exchange is addressed by loopkit name: `hive_send <name>`. The address comes from the hive's registry, not from
 a pane id (a session in the Orca app has no tmux pane, so the pane-id lookup finds nothing there), it survives a new
 title or a restart, and the receiver is told who you are. A message you receive opens with the hive's own line, then
-the sender's words in a marked block: only the line before the block is the hive's. A session without the hive keeps
-ListAgents, SendMessage and the pane-id lookup as above.
+the sender's words in a marked block: only the line before the block is the hive's.
 
 A ruling routed to you. Read `hive-rule.md` beside this file: it is the one copy of the rule, the same words the hive
 puts in your system prompt, and it holds the exceptions that still need the owner's own word. In short: a routed ruling
@@ -154,7 +153,7 @@ done, the worktree is yours to remove (job 6).
    fable. Nudge the L3 whose file lags. List every serial wait and cut those that are not true dependencies. A goal
    session is never idle with ready work; its "Waiting" names the external thing (CI run id, merge-queue position) and ETA.
 9. A write to the issue tracker (a new issue, a state, a label, an assignee, a parent, a date, a comment) goes to L0
-   with SendMessage (yours, and any your L3s hand you; never through the L1), with what, which issue, why and its source;
+   with hive_send (yours, and any your L3s hand you; never through the L1), with what, which issue, why and its source;
    L0 checks it against the tracker's rules and makes it or says why not. Reading needs no hand-off.
    A small follow-up from a goal goes into that goal's plan, not onto the board.
 10. Keep a ranked queue of PR-sized chunks a day ahead, the most valuable ready chunk first, from the goals, the issue

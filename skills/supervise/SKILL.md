@@ -27,14 +27,13 @@ run a goal, its master plan names `Level: L1` and `Parent: <the L0 session>`.
 
 ## Messaging
 
-Agents message with ListAgents and SendMessage only. Never type into a pane (with ade: `ade send`, `tmux send-keys`): it
-collides with the owner's own typing. The exceptions are a slash command such as `/reload-plugins` and a target that is
-not a Claude session, and then only into an empty input with no dialog open. Find a session's address by matching its tmux
-pane id to the ListAgents row (with ade: `tmux -L ade display -t <name> -p '#{pane_id}'`); titles go stale, so never match
-on them. Look the address up again after any restart. Answer a message by sending to its `from` address. Issue-tracker
-filings and fixed-by reports go to the chief of staff with SendMessage, straight from the session that has them or through
-its L2; they do not pass through you (job 7). Such a message starts `jira: <what, why, parent, owner, source>` (`linear: …` is still accepted). A subagent reports in its
-final report and messages no other session.
+Sessions message each other with hive_send, not SendMessage; a session lacking the tool runs /reload-plugins.
+Never type into a pane (with ade: `ade send`, `tmux send-keys`): it collides with the owner's own typing. The exceptions
+are a slash command such as `/reload-plugins` and a target that is not a Claude session, and then only into an empty input
+with no dialog open. Issue-tracker filings and fixed-by reports go to the chief of staff with `hive_send`, straight from
+the session that has them or through its L2; they do not pass through you (job 7). Such a message starts
+`jira: <what, why, parent, owner, source>` (`linear: …` is still accepted). A subagent reports in its final report and
+messages no other session.
 
 Send a message only when it changes what the receiver does next. Each layer is a relay: a blocker, a decision for the
 owner, an owner's ruling, or a missed or moved ETA (new ETA and why) goes at once; everything else, merges and the
@@ -47,7 +46,6 @@ With the hive loaded (the plugin's mod: a session with a level has the `hive_sen
 native exchange is addressed by loopkit name: `hive_send <name>`. The address comes from the hive's registry, not from
 a pane id (a session in the Orca app has no tmux pane, so the pane-id lookup finds nothing there), it survives a new
 title or a restart, and the receiver is told who you are and whether you are above it. `hive_list` names the sessions.
-A session without the hive keeps ListAgents, SendMessage and the pane-id lookup as above.
 
 ## Models
 
@@ -70,7 +68,7 @@ start at once, on the project's L2, or from you where it has none.
    act in it. Do it at every start and after every compaction.
 2. The sweep, on your own schedule (a session cron, every 10 minutes is a good start; after a restart, check it still
    exists). List the sessions. For each L2, and each L3 whose parent is you, read its goal's progress file (Now, Waiting
-   on, In flight) and its `## Reports`, then its last screen. Blockers, decisions and rulings are also sent to you with SendMessage at once; the rest reach you in digests. Nudge
+   on, In flight) and its `## Reports`, then its last screen. Blockers, decisions and rulings are also sent to you with hive_send at once; the rest reach you in digests. Nudge
    a session that lags: the same screen as last time, or a progress file whose Now stamp is far behind its work. For
    finished work, have its L2 clean up; list any unclean or unpushed worktree an L2 sent up for the owner, never forced.
    Check that no L2 sits on a permission or folder-trust prompt, or reports one for its L3: that is the owner's to
@@ -116,8 +114,8 @@ start at once, on the project's L2, or from you where it has none.
    flight, idle holders (idle sessions that still hold a worktree, a background job or a port; a session that did not
    answer is "no reply", never idle). Each decision carries one sentence of context, your recommendation, and what
    happens until they answer. Check the owner has not already answered (on the session's screen, or through the L0)
-   before you ask. Never ask twice. Send it with SendMessage to the L0 session.
-7. The issue tracker. Every write goes through the L0 first, never directly. Send it with SendMessage to the L0 session:
+   before you ask. Never ask twice. Send it with hive_send to the L0 session.
+7. The issue tracker. Every write goes through the L0 first, never directly. Send it with hive_send to the L0 session:
    `"<tracker>: <what, which issue, why, source link>"` (the prefix names your tracker).
    Reading the tracker is free. Sessions below you send theirs to the L0 the same way, straight or through their L2,
    without passing through you. A result that touches people, mail, chat or the
