@@ -2,6 +2,50 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.116
+
+`check-goal.py` drops its three subagent-era rules (Yana, 2026-12-18: "yes!!!"): a master plan no longer needs a lead model under "## Models", a step no longer needs a "Model:" line, and a step on opus or fable is no longer refused as a build step. No subagent runs a step; the session holding the goal builds every step.
+
+| Change | Where |
+| --- | --- |
+| Remove the lead-model, per-step model and big-model-step checks and their patterns | `skills/write-goal/scripts/check-goal.py` |
+
+Upgrading: no manual action needed. Goals that failed only these rules now pass.
+
+## 0.14.115
+
+Every session may edit files: the code edit guard is gone (Yana, 2026-12-18: "in loopkit allow all agents make edits!!!"). The chief and the project lead no longer get refused on Edit or Write.
+
+| Change | Where |
+| --- | --- |
+| Remove the Edit/Write hook and the guard | `hooks/hooks.json`, `hooks/code_edit_guard.py` |
+| Remove its test | `tests/test_code_edit_guard.py` |
+
+Upgrading: no manual action needed. A repo's `code_edit_exempt` setting is now ignored.
+
+## 0.14.114
+
+The hive reads a level word (`lead`, `product-engineer`, `epic`, `worker`, `chief`) as its L-number, as `hooks/level.py` does, so a session set with `ade level <s> lead` stays reachable. A received message's frame is shorter: one hive line and the block, without the explanatory sentence.
+
+| Change | Where |
+| --- | --- |
+| Map level words to L0 to L3 before the registry and identity checks | `hooks/hive.ts` |
+| Drop the frame's explanatory sentence; shorten the unknown, team, unplaced and relayed lines | `hooks/hive.ts`, `skills/orchestrate/hive-rule.md`, `README.md` |
+| Cover a level word from the env; follow the shorter frame | `hooks/hive.test.ts` |
+
+Upgrading: no manual action needed. Sessions pick it up on `/reload-plugins`.
+
+## 0.14.113
+
+Handle `-h` and `--help` in `check-goal.py` and `check-pr.py` by printing the script docstring and exiting 0 before reading settings or goals.
+
+| Change | Where |
+| --- | --- |
+| Handle `-h` and `--help` at the start of `main()` before loading settings or goals | `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/check-pr.py` |
+| Cover `-h` and `--help` without valid settings or goals for both scripts | `skills/write-goal/scripts/test_goal_kit.py` |
+
+Upgrading: no manual action needed.
+
 ## 0.14.112
 
 Add concise per-repo migration notes under `docs/migrations/` for Ark, `bd`, `ade`, and `loopkit`.
