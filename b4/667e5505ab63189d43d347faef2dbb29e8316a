@@ -1,0 +1,14 @@
+tests/test_code_edit_guard.py
+  h_49e32adfdccd7c 20-21,137-141,147,163-167,170-172,175,177-181,183-198,200-233,246,248-250,253,255-285,287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b4667e5505ab63189d43d347faef2dbb29e8316a",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
