@@ -31,7 +31,7 @@ the skill loads; run them by absolute path from the target repo:
 ```bash
 python3 <base>/scripts/new-goal.py --slug <slug> --title "<title>" --parent <session>   # --level L0|L1|L2|L3, default L3
 python3 <base>/scripts/check-goal.py <slug>    # must print "ok"
-python3 <base>/scripts/test_goal_kit.py        # checks the checker
+python3 <base>/scripts/test_goal_kit.py        # checks the checker; a repo that ships a mod first runs `claude plugin test .` and `claude plugin validate .`
 pipx run ruff==0.15.20 check .                 # the kit's own repo only: lint first (about 0.2 s); CI's lint job runs the same
 ```
 
@@ -75,7 +75,7 @@ line as `Risk: R<n> because`; a reason on the next line, or a next field (`Lands
 
 `risk_r2` and `risk_r2_diff` are lists in the repo's `.claude/loopkit.json`: `risk_r2` holds fnmatch globs over the
 changed paths, `risk_r2_diff` regexes over the context and changed lines of each `git diff -W` hunk (never its `@@` header; the
-`+`/`-`/space prefix is stripped, so `^def name` works). A change to `.claude/loopkit.json` is R2, built in,
+`+`/`-`/space prefix is stripped, so `^def name` works; in a file matched by `not_code` or under `plans_dir` only the changed lines are read, not the context). A change to `.claude/loopkit.json` is R2, built in,
 whatever `risk_r2` says (R1 with no lists skips this check when the changed file names cannot be read). `check-pr.py` reads them to refuse
 R0 and R1 on a change they match. "The full evidence" below is what **Every changeset is done only with its complete
 evidence** (in The lifecycle, below) and **Mutation, on every changeset with logic** require.
@@ -86,7 +86,7 @@ Evidence by level. Take the lowest level the change allows; the L2 may raise it,
 | --- | --- | --- | --- |
 | **R0** | Text, docs, config; outside every `risk_r2` path and `risk_r2_diff` pattern; at most 50 changed lines; text and docs only (a changed file not matched by `not_code`, and not under `plans_dir`, is not: R1 or R2); no logic. | CI green and one review line. No mutation. `check-pr.py` as it asks today. | 15 min |
 | **R1** | Ordinary logic. | The test first. Mutation (unless the repo's `mutation` setting is `none`): every mutant on the changed lines, with the repo's standard mutation tool, within the 10-minute box, covering tests only; `mutation: not-applicable, <why>` where there is no logic. One sonnet review, 2 rounds at most (1 in a repo with `"mutation": "none"`). `check-pr.py` as it asks today: Assurance, Evidence by use case with its live proof, Signal. A diff of at most about 200 changed lines (`r1_lines`; a warning). | 45 min |
-| **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An opus or fable review. Mutation (unless `mutation` is `none`): the full set of mutants for the diff, run with the repo's standard mutation tool, covering tests only, 20-minute box. Live proof and a signal. | 2 h |
+| **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An opus or fable review (or a gemini model, only gemini-4-neon-xhigh). Mutation (unless `mutation` is `none`): the full set of mutants for the diff, run with the repo's standard mutation tool, covering tests only, 20-minute box. Live proof and a signal. | 2 h |
 
 Verification uses the standard tool for the job: mutation with mutmut or cosmic-ray for Python and Stryker `--incremental` for
 TypeScript, lint with ruff, tests with the language's standard runner. A home-grown tool needs a stated reason and the L1's agreement.

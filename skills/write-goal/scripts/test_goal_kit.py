@@ -152,6 +152,8 @@ def risk_pr_test() -> None:
         sh = "cmd_a() {\n  echo a\n}\ncmd_b() {\n  echo b\n}\n"
         put("src/a.py", py)
         put("src/ops.sh", sh)
+        doc = "## Danger zone\n\n- one: a\n- two: b\n- three: c\n"
+        put("src/d.md", doc)
         put("src/big.txt", "".join(f"{i}\n" for i in range(100)))
         g("add", "src")
         g("commit", "-qm", "base")
@@ -245,21 +247,32 @@ def risk_pr_test() -> None:
         os.makedirs(f"{repo}/.claude", exist_ok=True)
         # risk_r2_diff: every line of the hunk (git diff -W), so the enclosing function counts
         at(a_py=py.replace("x = 1", "x = 2"))
-        out = chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]})
+        mdc = {"not_code": ["\\.md$"]}  # chk's default not_code "" matches every file: a code file needs a real list
+        out = chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"], **mdc})
         assert 'changes src/a.py, whose hunk holds "def close_session(s):" matching risk_r2_diff "close_session"' in out, out
         at(a_py=py.replace("y = 1", "y = 2"))
         # a change in `other` only: the -W hunk header names close_session, but the hunk's own lines do not: not R2
-        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]}).strip() == "ok"  # the @@ header is never matched
-        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["no_such_name"]}).strip() == "ok"
+        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"], **mdc}).strip() == "ok"  # the @@ header is never matched
+        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["no_such_name"], **mdc}).strip() == "ok"
         at(a_py=py.replace("x = 1", "x = 2"))  # the def line is a context line, its prefix stripped: `^` anchors
-        assert "matching risk_r2_diff" in chk("Risk: R1 because x", base, {"risk_r2_diff": ["^def close_session"]})
+        assert "matching risk_r2_diff" in chk("Risk: R1 because x", base, {"risk_r2_diff": ["^def close_session"], **mdc})
         at(a_py=py.replace("y = 1", "y = 2\n    DROP_TABLE(users)"))
         out = chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
         assert "src/a.py" in out and "DROP_TABLE(users)" in out and 'risk_r2_diff "DROP_TABLE"' in out, out
         at(ops_sh=sh.replace("echo a", "echo A").replace("echo b", "echo B"))  # one hunk over both functions
-        out = chk("Risk: R1 because x", base, {"risk_r2_diff": [r"^cmd_b\(\)"]})
+        out = chk("Risk: R1 because x", base, {"risk_r2_diff": [r"^cmd_b\(\)"], **mdc})
         assert "src/ops.sh" in out and "cmd_b() {" in out, out
         assert chk("Risk: R2 because x", base, {"risk_r2_diff": [r"^cmd_b\(\)"]}).strip() == "ok"
+        # a docs (not_code) file reads only its changed lines: an unchanged matching heading is context, not the change
+        dm = {"risk_r2_diff": ["Danger"], **mdc}
+        at(d_md=doc.replace("b\n", "B\n"))
+        assert chk("Risk: R1 because x", base, dm).strip() == "ok"
+        at(d_md=doc.replace("b\n", "Danger B\n"))  # its own changed line matches: still R2
+        assert "src/d.md" in chk("Risk: R1 because x", base, dm)
+        at(d_md=doc.replace("b\n", "B\n"))  # the same docs edit in a repo where .md is code: context counts again
+        assert "src/d.md" in chk("Risk: R1 because x", base, {"risk_r2_diff": ["Danger"], "not_code": ["\\.txt$"]})
+        # a file under plans_dir is text too: its unchanged matching line is context only
+        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["Danger"], "not_code": ["\\.txt$"], "plans_dir": "src"}).strip() == "ok"
         # a path git quotes (non-ASCII, tab, quote), one holding " b/", and a binary file are still read
         for name in ("0\u00e9.sh", 'q"t\tab.sh'):  # sorts before a.py: first in the diff
             at(a_py=py.replace("x = 1", "x = 2"), extra={name: "DROP_TABLE\n"})
@@ -292,7 +305,7 @@ def risk_pr_test() -> None:
         at(extra={"a\rb.sh": "x\n"})
         assert "changes src/a\rb.sh, which matches" in chk("Risk: R0 because x", quick, {"risk_r2": ["src/a\rb.sh"]})
         # R2 names opus or fable in its Review
-        assert "naming opus or fable" in chk("Risk: R2 because x", base.replace("opus", "sonnet"))
+        assert "naming opus, fable or gemini-4-neon-xhigh" in chk("Risk: R2 because x", base.replace("opus", "sonnet"))
         assert chk("Risk: R2 because x", base.replace("opus", "fable")).strip() == "ok"
         # a PR: the head and its base are fetched and diffed; an unfetchable one fails, never passes
         head = at(ops_sh=sh.replace("echo a", "echo A"))
@@ -2011,7 +2024,7 @@ def pr_body_ci_shape_test() -> None:
         assert "Checks has no line for the final pass" in pr(CI_BODY.replace("- final pass: cross-checked, clean\n", ""))
         assert "Checks has no line for an outside review" in pr(CI_BODY.replace("- outside review, by a fresh opus context: clean\n", ""))
         assert "the Outside review line names no model" in pr(CI_BODY.replace("by a fresh opus context", "by a fresh context"))
-        assert "needs a Checks line naming opus or fable" in pr(CI_BODY.replace("Risk: R1", "Risk: R2").replace("opus", "sonnet"))
+        assert "needs a Checks line naming opus, fable or gemini-4-neon-xhigh" in pr(CI_BODY.replace("Risk: R1", "Risk: R2").replace("opus", "sonnet"))
         assert pr(CI_BODY.replace("Risk: R1", "Risk: R2")).strip() == "ok"
         one = CI_BODY.split("## Checks")[0] + "## Checks\n\n- simplify: nothing to cut here\n"
         assert cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay) == [], cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay)
@@ -2057,6 +2070,33 @@ def pr_body_ci_shape_test() -> None:
                 json.dump({"pr_body": bad}, f)
             said = run("check-pr.py", "body.md", cwd=tmp)
             assert said.returncode != 0 and "pr_body must be" in said.stderr, (bad, said.stderr)
+
+
+def gemini_reviewer_test() -> None:
+    """gemini-4-neon-xhigh, and no other gemini, can review (Review, Self-review, Owner read) at every risk; R2 needs an opus, a fable or it."""
+    cpr = importlib.import_module("check-pr")
+    lay = {**cpr.PR_BODY, **CI_SHAPE}
+
+    def probs(body: str, **kw) -> list[str]:
+        return cpr.problems(body, [], {}, ["tests", "lint"], lay=lay, **kw)
+    low, high = "gemini-4-neon-low", "gemini-4-neon-xhigh"
+    # R1 (R0 takes the same own-review path; its body has no Review section here): exactly gemini-4-neon-xhigh, nothing else
+    for risk in ("R1", "R2"):
+        assert probs(CI_BODY.replace("opus", high), risk=risk) == [], risk
+        for bad in ("gemini", "gemini-cli", "gemini-4-hydrogen-xhigh", "gemini-4-neon", "gemini-4-neon-low", "gemini-4-neon-medium",
+                    "gemini-4-neon-high", "gemini-4-neon-xhigh-low", "gemini-4-neon-xhigh/low", "gemini-4-neon-xhigh:low"):
+            assert any("names no model" in x for x in probs(CI_BODY.replace("opus", bad), risk=risk)), (risk, bad)
+    # R2: opus, fable and gemini-4-neon-xhigh pass; sonnet, other levels and any other gemini do not
+    for ok in ("opus", "fable", high):
+        assert probs(CI_BODY.replace("opus", ok), risk="R2") == [], ok
+    for bad in ("sonnet", low, "gemini-4-neon-high", "gemini-4-neon-xhigh-x", "gemini-4-neon-xhigh/low", "gemini-4-neon-xhigh:low", "gemini-4-neon-xhigh.5", "gemini-4-hydrogen-xhigh"):
+        assert any("naming opus, fable or gemini-4-neon-xhigh" in x for x in probs(CI_BODY.replace("opus", bad), risk="R2")), bad
+    # a step's Owner read line accepts a gemini model; none is still refused
+    step = CI_BODY.split("\n\n", 1)[1].replace(CI_BODY[CI_BODY.index("## Release notes"):CI_BODY.index("## Proof")], "")
+    read = "- Owner read, by a fresh {} context: nothing the owner would object to\n" + LIVE_LINES
+    assert not any("Owner read" in x for x in probs(step + read.format(high), step=True))
+    assert any("Owner read line names no model" in x for x in probs(step + read.format(low), step=True))
+    assert any("Owner read line names no model" in x for x in probs(step + read.format("gemini"), step=True))
 
 
 def closed_test() -> None:
@@ -2235,7 +2275,7 @@ def issue_test() -> None:
             assert said not in out, (good_, out)
         old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", m, count=1)
         assert said not in check(master=old.replace(line.group(0), "")), "before 0.14.5"
-    # the settings: a tracker's parents by kind, its week label and its hand-off, merged over the defaults
+    # the settings: a tracker's parents by kind, its current period (the optional `week_label` key: a sprint name or a week label, none required) and its hand-off, merged over the defaults
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["git", "init", "-q", tmp], check=True)
         os.makedirs(f"{tmp}/.claude")
@@ -2245,7 +2285,7 @@ def issue_test() -> None:
                     '{"tracker": {"unknown": 1}}'):
             out = cfg(bad)
             assert "tracker" in out.stdout + out.stderr and "no single goal" not in out.stderr, (bad, out.stderr)
-        for fine in ('{}', '{"tracker": {"parents": {"security": "ABC-57"}, "week_label": "Week 51", "handoff": "message the tracker session", "maintenance_track": "Tooling", "maintenance_parent": "ABC-9"}}', '{"tracker": {"week_label": "w"}}'):
+        for fine in ('{}', '{"tracker": {"parents": {"security": "ABC-57"}, "week_label": "Week 51", "handoff": "message the tracker session", "maintenance_track": "Tooling", "maintenance_parent": "ABC-9"}}', '{"tracker": {"week_label": "w"}}', '{"tracker": {"week_label": "Sprint 12"}}', '{"tracker": {"handoff": "message the tracker session"}}'):
             assert "tracker" not in cfg(fine).stderr, fine
         sys.path.insert(0, HERE)
         import config
@@ -2760,7 +2800,41 @@ def quarantine_test() -> None:
         assert run_cli("quarantine.py", "list", cwd=repo).stdout == "flaky_test\n", "a malformed line is never in force"
 
 
-TESTS = (skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+def test_hook_paths_test() -> None:
+    """Every hook command in hooks/hooks.json (and in plugin.json, if it lists hooks) runs a file that exists, and every
+    module hooks.json lists does too; a wrong path fails here, not on the owner's machine at the first tool call."""
+    if not IN_PLUGIN:
+        print("skipped: no plugin manifest, so no hooks to check")
+        return
+    root = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+    found = []
+
+    def walk(node, base: str) -> None:
+        if isinstance(node, dict):
+            for key, val in node.items():
+                if key == "command" and isinstance(val, str):
+                    paths = re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^\"'\s]+)", val)
+                    assert paths, f"cannot check hook command: {val}"  # a new form is seen, not skipped
+                    found.extend(os.path.join(root, p) for p in paths)
+                elif key == "modules" and isinstance(val, list):
+                    found.extend(os.path.join(base, m) for m in val)
+                else:
+                    walk(val, base)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item, base)
+    for rel in ("hooks/hooks.json", ".claude-plugin/plugin.json"):
+        if rel != "hooks/hooks.json" and not os.path.exists(os.path.join(root, rel)):
+            continue
+        with open(os.path.join(root, rel)) as f:
+            walk(json.load(f), os.path.join(root, os.path.dirname(rel)))
+        if rel == "hooks/hooks.json":
+            assert found, "hooks.json names no hook file: the path read is broken"
+    missing = [os.path.relpath(p, root) for p in found if not os.path.isfile(p)]
+    assert not missing, f"a hook names a file that does not exist: {missing}"
+
+
+TESTS = (test_hook_paths_test, skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
          template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, gemini_models_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 

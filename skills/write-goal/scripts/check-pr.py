@@ -5,10 +5,10 @@
 A PR body (not a step's evidence file) carries "Risk: R0|R1|R2 because <reason>". R0 or R1 is refused when a changed
 file matches a `risk_r2` glob, or a line of a changed hunk (git diff -W: context and changed lines, so the
 whole enclosing function; never the @@ header, and the +/-/space prefix is stripped so `^` anchors work) matches a
-`risk_r2_diff` regex; a change to `.claude/loopkit.json` (the repo's own settings) is R2, built in (skipped for R1 with no lists when the diff cannot be read); R0 also
+`risk_r2_diff` regex (in a file matched by `not_code` or under plans_dir, only its changed lines count, not the context); a change to `.claude/loopkit.json` (the repo's own settings) is R2, built in (skipped for R1 with no lists when the diff cannot be read); R0 also
 above 50 changed lines, or when a changed file is not matched by `not_code` (nor under plans_dir): R0 is text and docs
 only. R0 needs no mutation result and
-one Review line; R1 may write "mutation: not-applicable, <why>"; R2's Review names opus or fable. The diff is HEAD against
+one Review line; R1 may write "mutation: not-applicable, <why>"; R2's Review names opus, fable or gemini-4-neon-xhigh. The diff is HEAD against
 --base (origin/main) for a body file, or the PR's head against its base, fetched; unreadable, it fails (R1 with no lists only skips the settings check).
 
 --ready, on a PR, before it is marked ready or put to anyone for review: it also fails while the PR conflicts with
@@ -134,6 +134,10 @@ _PLACEHOLDER = (r"(?!(?:x+|X+|\*+|\.+|<[^>\s]{0,64}>|\[?redacted\]?|\$\{?\w+\}?)
 # A keyword's value counts only when it mixes letters and digits, as real secrets do ("hunter2..."), so test names,
 # resource names ("app-db-credentials-prod") and calls ("make_test_token()") pass.
 _MIXED = r"(?=[^\s\"'<>]{0,256}\d)(?=[^\s\"'<>]{0,256}[A-Za-z])"  # bounded: the scan stays linear on large bodies
+NOT_MORE = r"(?![\w./:-])"  # the token ends here: no "-x", "/low", ":low" or ".5" after it
+GEMINI = rf"gemini-4-neon-xhigh{NOT_MORE}"  # the only gemini model that reviews (the owner's ruling), at every risk level
+ANY_MODEL = rf"\b(?:haiku|sonnet|opus|fable)\b|\b{GEMINI}"
+R2_MODEL = rf"\b(?:opus|fable)\b|\b{GEMINI}"
 SECRET = re.compile(
     r"AKIA(?![0-9A-Z]{0,9}EXAMPLE)[0-9A-Z]{16}|ASIA[0-9A-Z]{16}"
     r"|(?i:aws.{0,20}?secret.{0,20}?[=:\"'\s])\s*[\"']?[A-Za-z0-9/+]{40}\b"
@@ -473,10 +477,10 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
     else:
         out += [f"{review_name} has no line for {what} with its result" for what, pat in lay["review_lines"].items()
                 if not re.search(rf"^[^\w\n]*{pat}\b[^\w\n]*\w", review, re.M | re.I)]
-        if risk == "R2" and not re.search(r"\b(?:opus|fable)\b", review, re.I):
-            out.append(f"an R2 change needs a {review_name} line naming opus or fable, the model that reviewed it")
+        if risk == "R2" and not re.search(R2_MODEL, review, re.I):
+            out.append(f"an R2 change needs a {review_name} line naming opus, fable or gemini-4-neon-xhigh, the model that reviewed it")
         own = re.search(rf"^[^\w\n]*{lay['own_review']}\b[^\n]*", review, re.M | re.I)
-        if own and not re.search(r"\b(?:haiku|sonnet|opus|fable)\b", own.group(0), re.I):
+        if own and not re.search(ANY_MODEL, own.group(0), re.I):
             what = "Self-review" if lay["own_review"] == PR_BODY["own_review"] else re.search(lay["own_review"], own.group(0), re.I).group(0).capitalize()  # pyright: ignore[reportOptionalMemberAccess]  # own matched this pattern
             out.append(f'the {what} line names no model: say which ran it, in a context that did not write the change ("{what}, by a fresh opus context: ...")')
         if step:  # a task's own evidence: the owner's reader judged it as the owner would (write-goal/owner-reader.md)
@@ -484,8 +488,8 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
             if not read:
                 out.append('a step\'s evidence needs an "Owner read, by a fresh <model> context: <result>" line in ' + review_name + " "
                            "(write-goal/owner-reader.md)")
-            elif not re.search(r"\b(?:haiku|sonnet|opus|fable)\b", read.group(0), re.I):
-                out.append('the Owner read line names no model: say which fresh context read it ("Owner read, by a fresh sonnet context: ...")')
+            elif not re.search(ANY_MODEL, read.group(0), re.I):
+                out.append('the Owner read line names no model: say which fresh context read it ("Owner read, by a fresh sonnet or gemini-4-neon-xhigh context: ...")')
     if deliverable:
         out += notes_and_guide(body, files, lay)
     unclosed = comments(body.replace("\r\n", "\n"))[1]
@@ -553,11 +557,11 @@ def risk_level(body: str) -> tuple[str, list[str]]:
 UNQUOTE = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", '"': '"', "\\": "\\"}
 
 
-def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
-    """({path: changed lines (added plus removed)}, [(path, line)]): every context and changed line of every hunk (never
-    its @@ header; the +, - or space dropped, so `^` anchors work), so a change carries the whole function it sits in (git diff -W)."""
+def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str, bool]]]:
+    """({path: changed lines (added plus removed)}, [(path, line, changed)]): every context and changed line of every hunk
+    (never its @@ header; the +, - or space dropped, so `^` anchors work), so a change carries the whole function it sits in (git diff -W)."""
     counts: dict[str, int] = {}
-    lines: list[tuple[str, str]] = []
+    lines: list[tuple[str, str, bool]] = []
     path, hunk = "", False
     for ln in text.split("\n"):  # "\n" only: a lone "\r" is part of its line; one trailing "\r" (CRLF) is not
         ln = ln[:-1] if ln.endswith("\r") else ln
@@ -574,7 +578,7 @@ def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
             hunk = True
         elif hunk and ln[:1] in ("+", "-", " "):
             counts[path] += ln[0] in "+-"
-            lines.append((path, ln[1:]))
+            lines.append((path, ln[1:], ln[0] in "+-"))
     return counts, lines
 
 
@@ -625,14 +629,17 @@ def risk_problems(level: str, diff, cfg: dict) -> list[str]:
     # built in: a PR could drop a pattern from its own config and grade itself R1
     out += [f"{level} changes {f}, the repo's own settings: it is R2" for f in counts if f.lower() == ".claude/loopkit.json"]
     seen = set()
-    for f, text in lines:
+    plans = os.path.normpath(cfg["plans_dir"]) + "/"
+    texts = {f for f in counts if f.startswith(plans) or any(re.search(r, f) for r in cfg["not_code"])}  # text and docs files
+    for f, text, changed in lines:
+        if not changed and f in texts:
+            continue  # a docs file: its unchanged context lines (a whole section under -W) are not what the PR changed
         for rx in cfg["risk_r2_diff"]:
             if (f, rx) not in seen and re.search(rx, text):
                 seen.add((f, rx))
                 out.append(f'{level} changes {f}, whose hunk holds "{text.strip()[:80]}" matching risk_r2_diff "{rx}": it is R2')
     if level == "R0":  # text and docs only: the same not_code and plans_dir rule as stale()
-        plans = os.path.normpath(cfg["plans_dir"]) + "/"
-        code = [f for f in counts if not (f.startswith(plans) or any(re.search(r, f) for r in cfg["not_code"]))]
+        code = [f for f in counts if f not in texts]
         if code:
             out.append(f"R0 is text and docs only (files matched by not_code): {code[0]} is not; claim R1 or R2" + (f" and {len(code) - 1} more" if len(code) > 1 else ""))
     if level == "R0" and sum(counts.values()) > 50:
