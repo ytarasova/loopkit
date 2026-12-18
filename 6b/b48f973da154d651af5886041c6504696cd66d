@@ -1,0 +1,20 @@
+README.md
+  h_49e32adfdccd7c 537-538
+changelog.d/agy-builder-text.md
+  h_49e32adfdccd7c 1,5
+skills/adopt/SKILL.md
+  h_49e32adfdccd7c 49-50
+skills/write-goal/subagents.md
+  h_49e32adfdccd7c 61,69-77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6bb48f973da154d651af5886041c6504696cd66d",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
