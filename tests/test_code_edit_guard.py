@@ -35,6 +35,12 @@ def reason(level):
             "mechanical) for this edit; plans, progress, evidence and page files are yours.")
 
 
+def reason_agy(level):
+    return (f"loopkit: this {level} session's main thread writes no code. The owner: \"can we make sure we don't use opus "
+            "models for actual buildin\" and \"that should be part of loopkit\". Dispatch an agy subagent (/loopkit:agy, "
+            "agy-run --level build) for this edit; plans, progress, evidence and page files are yours.")
+
+
 class Guard(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -203,6 +209,68 @@ class Guard(unittest.TestCase):
         p = subprocess.run([sys.executable, GUARD], input="not json", capture_output=True, text=True, env=GITENV, timeout=30)
         self.assertEqual((p.returncode, p.stdout), (0, ""))
         self.assertIn("allowing", p.stderr)
+
+    def _repo_with_settings(self, raw):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        repo = os.path.realpath(t.name)
+        subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True, capture_output=True, env=GITENV)
+        os.makedirs(f"{repo}/.claude")
+        cfg_path = f"{repo}/.claude/loopkit.json"
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            f.write(raw)
+        return repo, cfg_path
+
+    def test_subagents_agy_uses_agy_refusal_wording(self):
+        repo, _ = self._repo_with_settings(json.dumps({"subagents": "agy", "subagent_models": {"build": "model-fast"}}))
+        for lv_env, lv_name in ((L3, "L3"), (L2, "L2")):
+            got = self.refused(f"{repo}/src/x.py", env=lv_env, cwd=repo)
+            self.assertEqual(got, reason_agy(lv_name))
+            self.assertIn("/loopkit:agy", got)
+            self.assertIn("agy-run --level build", got)
+            self.assertNotIn("sonnet", got)
+            self.assertNotIn("haiku", got)
+            self.assertNotIn("model-fast", got)
+        self.allowed(f"{repo}/docs/plans/p.md", cwd=repo)
+        self.allowed(f"{repo}/.claude/loopkit/x", cwd=repo)
+        self.allowed(f"{repo}/src/x.py", extra={"agent_id": "agent-1"}, cwd=repo)
+        for env in ({"LOOPKIT_LEVEL": "L1", "LOOPKIT_SESSION": "x"}, {"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"}, {}):
+            self.allowed(f"{repo}/src/x.py", env=env, cwd=repo)
+
+    def test_subagents_claude_keeps_original_wording(self):
+        repo, _ = self._repo_with_settings(json.dumps({"subagents": "claude"}))
+        self.assertEqual(self.refused(f"{repo}/src/x.py", env=L3, cwd=repo), reason("L3"))
+        self.assertEqual(self.refused(f"{repo}/src/x.py", env=L2, cwd=repo), reason("L2"))
+
+    def test_invalid_or_unreadable_settings_keep_original_wording(self):
+        for raw, leak in (
+            ("{bad", None),
+            ("[]", None),
+            ("null", None),
+            ("123", None),
+            (json.dumps({"subagents": "other-tool"}), "other-tool"),
+            (json.dumps({"subagents": "agy", "subagent_models": {"review": "model-strong"}}), "model-strong"),
+        ):
+            repo, _ = self._repo_with_settings(raw)
+            got = self.refused(f"{repo}/src/x.py", env=L3, cwd=repo)
+            self.assertEqual(got, reason("L3"), raw)
+            self.allowed(f"{repo}/docs/plans/p.md", env=L3, cwd=repo)
+            if leak:
+                self.assertNotIn(leak, got)
+        if os.geteuid() != 0:
+            repo, cfg_path = self._repo_with_settings(json.dumps({"subagents": "agy"}))
+            os.chmod(cfg_path, 0o000)
+            self.addCleanup(os.chmod, cfg_path, 0o644)
+            self.assertEqual(self.refused(f"{repo}/src/x.py", env=L3, cwd=repo), reason("L3"))
+
+    def test_non_string_plans_dir_refuses_code_and_uses_default_plans_dir(self):
+        for bad_plans_dir in (None, 123, ["docs/plans"]):
+            repo, _ = self._repo_with_settings(json.dumps({"plans_dir": bad_plans_dir}))
+            self.assertEqual(self.refused(f"{repo}/src/x.py", env=L3, cwd=repo), reason("L3"), bad_plans_dir)
+            self.allowed(f"{repo}/docs/plans/p.md", env=L3, cwd=repo)
+        repo_agy, _ = self._repo_with_settings(json.dumps({"plans_dir": None, "subagents": "agy"}))
+        self.assertEqual(self.refused(f"{repo_agy}/src/x.py", env=L3, cwd=repo_agy), reason_agy("L3"))
+        self.allowed(f"{repo_agy}/docs/plans/p.md", env=L3, cwd=repo_agy)
 
 
 if __name__ == "__main__":

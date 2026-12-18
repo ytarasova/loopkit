@@ -3008,9 +3008,148 @@ def test_hook_paths_test() -> None:
     assert not missing, f"a hook names a file that does not exist: {missing}"
 
 
+def subagent_settings_test() -> None:
+    """The `subagents` and `subagent_models` settings: defaults, explicit repo path, valid forms, and refusal of bad values."""
+    cfg = __import__("importlib").import_module("config")
+    assert cfg.DEFAULTS["subagents"] == "claude"
+    assert cfg.DEFAULTS["subagent_models"] == {}
+
+    def run_load(repo: str, arg: str = "") -> subprocess.CompletedProcess:
+        code = "import config, json, sys; print(json.dumps(config.load(sys.argv[1]) if sys.argv[1] else config.load()))"
+        return subprocess.run([sys.executable, "-c", code, arg], capture_output=True, text=True, cwd=repo,
+                              env={**os.environ, "PYTHONPATH": HERE})
+
+    def run_subagent_models(repo: str, arg: str = "") -> subprocess.CompletedProcess:
+        code = ("import config, json, sys; "
+                "print(json.dumps(config.load_subagent_models(sys.argv[1]) if sys.argv[1] else config.load_subagent_models()))")
+        return subprocess.run([sys.executable, "-c", code, arg], capture_output=True, text=True, cwd=repo,
+                              env={**os.environ, "PYTHONPATH": HERE})
+
+    with tempfile.TemporaryDirectory() as repo:
+        os.makedirs(f"{repo}/.claude")
+        # Missing .claude/loopkit.json loads defaults.
+        r = run_load(repo)
+        assert r.returncode == 0 and json.loads(r.stdout)["subagents"] == "claude" and json.loads(r.stdout)["subagent_models"] == {}, r.stderr
+        r = run_subagent_models(repo)
+        assert r.returncode == 0 and json.loads(r.stdout) == {}, r.stderr
+
+        # config.load(repo) and config.load_subagent_models(repo) read from explicit repo path without changing cwd.
+        with open(f"{repo}/.claude/loopkit.json", "w", encoding="utf-8") as f:
+            json.dump({"subagents": "agy", "subagent_models": {"build": "model-fast"}}, f)
+        r = run_load(tempfile.gettempdir(), repo)
+        assert r.returncode == 0, r.stderr
+        loaded = json.loads(r.stdout)
+        assert loaded["subagents"] == "agy" and loaded["subagent_models"] == {"build": "model-fast"}, loaded
+        r = run_subagent_models(tempfile.gettempdir(), repo)
+        assert r.returncode == 0 and json.loads(r.stdout) == {"build": "model-fast"}, r.stderr
+
+        def write_raw(raw: str) -> None:
+            with open(f"{repo}/.claude/loopkit.json", "w", encoding="utf-8") as f:
+                f.write(raw)
+
+        for ok in (
+            {"subagents": "claude"},
+            {"subagents": "agy"},
+            {"subagent_models": {}},
+            {"subagent_models": {"build": "model-fast"}},
+            {"subagent_models": {"build": "model-fast.1_2:3@4/5"}},
+            {"subagent_models": {"build": "m"}},
+            {"subagent_models": {"build": {"R0": "model-fast", "R1": "model-fast", "R2": "model-strong"}}},
+        ):
+            write_raw(json.dumps(ok))
+            r = run_load(repo)
+            assert r.returncode == 0, (ok, r.stderr)
+
+        for bad in ("", "other", "AGY", None, True, 1, ["agy"], {}):
+            write_raw(json.dumps({"subagents": bad}))
+            r = run_load(repo)
+            assert r.returncode == 1 and "subagents" in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
+
+        bad_models = (
+            "model-fast",
+            None,
+            [],
+            1,
+            {"review": "model-strong"},
+            {"probe": "model-fast"},
+            {"build": "model-fast", "review": "model-strong"},
+            {"build": ""},
+            {"build": "-model-fast"},
+            {"build": ".model-fast"},
+            {"build": "model fast"},
+            {"build": "model-fast\n"},
+            {"build": "model;fast"},
+            {"build": None},
+            {"build": 1},
+            {"build": []},
+            {"build": {}},
+            {"build": {"R0": "model-fast", "R1": "model-fast"}},
+            {"build": {"R0": "model-fast", "R1": "model-fast", "R2": "model-strong", "R3": "model-strong"}},
+            {"build": {"r0": "model-fast", "r1": "model-fast", "r2": "model-strong"}},
+            {"build": {"R0": "-bad", "R1": "model-fast", "R2": "model-strong"}},
+            {"build": {"R0": "model-fast", "R1": 42, "R2": "model-strong"}},
+        )
+        for bad in bad_models:
+            write_raw(json.dumps({"subagent_models": bad}))
+            r = run_load(repo)
+            assert r.returncode == 1 and "subagent_models" in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
+
+        for non_obj in ("[]", '"hi"', "null"):
+            write_raw(non_obj)
+            for fn in (run_load, run_subagent_models):
+                r = fn(repo)
+                assert r.returncode == 1 and "Traceback" not in r.stderr, (non_obj, fn, r.stderr)
+
+        cfg_path = f"{repo}/.claude/loopkit.json"
+        with open(cfg_path, "wb") as f:
+            f.write(b"\xff\xfe")
+        for fn in (run_load, run_subagent_models):
+            r = fn(repo)
+            assert r.returncode == 1 and "Traceback" not in r.stderr, ("invalid-utf8", fn, r.stderr)
+
+        os.unlink(cfg_path)
+        os.symlink(f"{repo}/.claude/missing.json", cfg_path)
+        for fn in (run_load, run_subagent_models):
+            r = fn(repo)
+            assert r.returncode == 1 and "Traceback" not in r.stderr, ("dangling-symlink", fn, r.stderr)
+        os.unlink(cfg_path)
+
+        # load_subagent_models ignores unrelated bad keys and validates only subagent_models.
+        for unrelated_bad, expected_sm in (
+            ({"ends_at": "staging"}, {}),
+            ({"subagents": "bogus"}, {}),
+            ({"rollback_pattern": 123}, {}),
+            ({"ends_at": "staging", "subagent_models": {"build": "model-fast"}}, {"build": "model-fast"}),
+        ):
+            write_raw(json.dumps(unrelated_bad))
+            r = run_subagent_models(repo)
+            assert r.returncode == 0 and json.loads(r.stdout) == expected_sm, (unrelated_bad, r.stderr)
+
+        for bad_sm in (None, {"build": "-evil"}, {"review": "model-strong"}):
+            write_raw(json.dumps({"subagent_models": bad_sm}))
+            r = run_subagent_models(repo)
+            assert r.returncode == 1 and "subagent_models" in r.stderr and "Traceback" not in r.stderr, (bad_sm, r.stderr)
+
+
+def rollback_pattern_test() -> None:
+    """config.load() refuses non-string and invalid-regex rollback_pattern cleanly without a Traceback."""
+    def run_load(repo: str) -> subprocess.CompletedProcess:
+        code = "import config, json; print(json.dumps(config.load()))"
+        return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=repo,
+                              env={**os.environ, "PYTHONPATH": HERE})
+
+    with tempfile.TemporaryDirectory() as repo:
+        os.makedirs(f"{repo}/.claude")
+        for bad in (123, None, "["):
+            with open(f"{repo}/.claude/loopkit.json", "w", encoding="utf-8") as f:
+                json.dump({"rollback_pattern": bad}, f)
+            r = run_load(repo)
+            assert r.returncode == 1 and "rollback_pattern" in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
+
+
 TESTS = (test_hook_paths_test, skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-         template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, run_record_flags_test, run_record_bad_token_test, run_record_latest_dispatch_test, step_model_1a_test, gemini_models_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
+         template_rules_test, clause_map_test, mutation_box_test, subagent_settings_test, rollback_pattern_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, run_record_flags_test, run_record_bad_token_test, run_record_latest_dispatch_test, step_model_1a_test, gemini_models_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 
 
 def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
