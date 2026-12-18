@@ -52,9 +52,15 @@ def from_plan(cwd, session):
         slug = branch.rsplit("/", 1)[-1] if branch.startswith("state/") else session
         if not slug:
             return None
-        with open(config.goal_base(config.load(), slug) + "-master.md", encoding="utf-8") as f:
+        try:
+            cfg = config.load()
+        except (SystemExit, Exception):  # broken or invalid .claude/loopkit.json falls back to default plans_dir
+            cfg = {}
+        if not isinstance(cfg, dict) or not isinstance(cfg.get("plans_dir"), str) or not cfg["plans_dir"].strip():
+            cfg = {"plans_dir": "docs/plans"}
+        with open(config.goal_base(cfg, slug) + "-master.md", encoding="utf-8") as f:
             head = re.split(r"^## ", f.read(), maxsplit=1, flags=re.M)[0]
-    except (SystemExit, OSError, ValueError, subprocess.SubprocessError):  # goal_base and load exit; no plan; no git
+    except (SystemExit, OSError, ValueError, subprocess.SubprocessError):  # goal_base exits; no plan; no git
         return None
     m = HEADER.search(head)
     if not m:

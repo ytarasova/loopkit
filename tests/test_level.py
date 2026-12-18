@@ -64,6 +64,21 @@ class Level(unittest.TestCase):
         master(self.repo, "foo", "Level: L4. Parent: lead.")
         self.assertIsNone(self.read())
 
+    def test_from_plan_words_and_broken_config_fallback(self):
+        git("checkout", "-q", "-b", "state/foo", cwd=self.repo)
+        master(self.repo, "foo", "Level: chief. Parent: none (chief reports to the owner).")
+        self.assertEqual(self.read(), {"level": "L0", "session": "", "parent": ""})
+        for word, want in (("lead", "L2"), ("epic", "L3"), ("worker", "L3")):
+            master(self.repo, "foo", f"Level: {word}. Parent: lead.")
+            self.assertEqual(self.read(), {"level": want, "session": "", "parent": "lead"}, word)
+
+        os.makedirs(os.path.join(self.repo, ".claude"), exist_ok=True)
+        master(self.repo, "foo", "Level: epic. Parent: lead.")
+        for raw in ("{nope", json.dumps({"max_epics": 99}), "[" * 100_000 + "]" * 100_000):
+            with open(os.path.join(self.repo, ".claude", "loopkit.json"), "w", encoding="utf-8") as f:
+                f.write(raw)
+            self.assertEqual(self.read(), {"level": "L3", "session": "", "parent": "lead"})
+
 
 if __name__ == "__main__":
     unittest.main()
