@@ -139,6 +139,9 @@ done, the worktree is yours to remove (job 6).
    already answered on the L3's screen first. Your sweep line carries the ready-to-merge median and p90 (open to
    merge, from `gh pr list --state merged --json createdAt,mergedAt`; target under 10 minutes). Record your own reports the same way, in your own goal's progress file, if
    you run one.
+   Workers: each stops every background server it started, by pid, before its final report. Long-lived stacks and
+   port-forwards are started by the L3, detached, never inside a subagent. At each sweep, a worker with no tool call for
+   10 minutes is stopped and its result read from its files (agy runs are already covered by `agy-run`'s watchdog).
 8. At each sweep run `check-goal.py <slug>` on each goal: it also catches a stamp that lags and a build step on opus or
    fable. Nudge the L3 whose file lags.
 9. A write to the issue tracker (a new issue, a state, a label, an assignee, a parent, a date, a comment) goes to L0

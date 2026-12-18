@@ -83,6 +83,9 @@ start at once, on the project's L2, or from you where it has none.
    The first read of a host that has no level files or progress files yet is from the sessions' transcripts only (under
    Orca: `orca agent list`, then `orca agent read <id>`). State its limit in your report: no screen was read, so a
    session waiting on a permission prompt is not seen.
+   Workers, yours and those below: each stops every background server it started, by pid, before its final report;
+   long-lived stacks and port-forwards are started by the L3, detached, never inside a subagent. A worker with no tool
+   call for 10 minutes at a sweep is stopped and its result read from its files (`agy-run`'s watchdog covers agy runs).
 3. Check before you act on or report a session's claim: `gh pr view <n> --json headRefOid,mergeable,state`, its
    checks, and `git worktree list`. Say "ready for review" only when the pull request does not conflict and has no
    open finding at its head. A merge is done only with its `finish`, `live` and `signal` lines in the goal's `##

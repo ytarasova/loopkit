@@ -26,6 +26,9 @@ it, then CONSTITUTION.md and CLAUDE.md.
   Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`, every review including the UX review), and `probe`
   (`gemini-4-hydrogen-low`, read-only lookups and counts); no other models are allowed. Every call passes `--model`,
   never `agy`'s default model; your own thread stays Claude.
+- Workers: each stops every background server it started, by pid, before its final report. You start long-lived stacks
+  and port-forwards yourself, detached, never inside a subagent. At each sweep stop a worker with no tool call for 10
+  minutes and read its result from its files (`agy-run`'s watchdog already covers agy runs).
 - Files: you and every subagent you start change files only with the Read, Edit and Write tools; no `sed -i`, no python or node
   file writes, no heredocs, `>` or `>>` or `tee` into files. Bash runs programs only; a program's own output file (a test
   report, a build artifact) is fine. Put this rule in every subagent prompt.
