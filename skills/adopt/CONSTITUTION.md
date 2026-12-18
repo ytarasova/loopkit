@@ -49,6 +49,7 @@ This file sets principles. Its examples show a rule; they do not limit it. If a 
 2. **There are no pre-existing failures.** A red test or stale rot in a file you touch is yours to fix.
 3. **Local matches CI.** When they disagree, find out why.
 4. **{{PROJECT: how tests share state, e.g. "The suites share one database; run one tier at a time." or delete this line}}**
+5. **Every check runs on a selective subset.** Each test tier takes one file, several paths and a test-name filter; lint, typecheck and static analysis take the changed paths ({{PROJECT: each check's subset form, e.g. "make test-unit F=<paths> T=<name>, make lint F=<paths>"}}). Run the subset your change touches first, then the full dev-loop check once, then push. A check with no subset form is a dev-loop bug.
 
 ## VI. How work runs
 

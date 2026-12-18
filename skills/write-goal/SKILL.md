@@ -194,7 +194,7 @@ Read [`references/tracking.md`](references/tracking.md) when setting up the page
 | # | Step | Who | Passes when |
 | --- | --- | --- | --- |
 | 1 | Dispatch on the step's model: the task, its use cases, its files, its worktree and branch, its evidence file path, this sequence | project lead | the dispatch is under In flight and pushed |
-| 2 | Build it test-first: a failing test per use case, then the code | product engineer | each new test failed before the code and passes after |
+| 2 | Build it test-first: a failing test per use case, then the code, running each check only on the subset the change touches (a file, a test name, the changed paths; constitution §V.5) | product engineer | each new test failed before the code and passes after |
 | 3 | Assurance: every check in `assurance`, on the task's own commit | product engineer | all green, output kept |
 | 4 | Simplify: what the change can lose, applied | product engineer | assurance still green |
 | 5 | Evidence: each use case shown for its surface, written to the step's evidence file with steps 3 and 4 | product engineer | `check-pr.py <file>` prints ok, except Review |

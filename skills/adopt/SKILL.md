@@ -75,12 +75,13 @@ Paths below are relative to this skill's base directory (`write-goal` is `<base>
 
 ## Fast local tests
 
-Keep the full local test run in the loop within `test_budget` (default 5 min); over budget is a defect with its own ticket, fixed by faster tests, never by dropping them, loosening a gate, test, threshold or review level, or leaving them to CI (speed comes from not repeating identical proof, parallelism, caching and not waiting). Recipe: roll back per test instead of truncating, run one DB per worker cloned from a template, use all cores, split test files by measured time, and replace real waiting with clocks or latches. Run one full loop per push, one at a time per laptop; fix rounds run only the failing files.
+Keep the full local test run in the loop within `test_budget` (default 5 min); over budget is a defect with its own ticket, fixed by faster tests, never by dropping them, loosening a gate, test, threshold or review level, or leaving them to CI (speed comes from not repeating identical proof, parallelism, caching and not waiting). Recipe: roll back per test instead of truncating, run one DB per worker cloned from a template, use all cores, split test files by measured time, and replace real waiting with clocks or latches. Run one full loop per push, one at a time per laptop; fix rounds run only the failing files. Every check in `assurance` runs on a selective subset as well as whole: each test tier takes one file, several paths and a test-name filter, and lint, typecheck and static analysis take the changed paths. While building, an agent runs the subset its change touches; the full loop runs once, before the push. A check with no subset form is a dev-loop defect, ticketed like an over-budget run.
 
 ## Steps
 
 1. **Read before asking.** `CLAUDE.md`, any `CONSTITUTION.md`, the runner
-   (`Makefile`, `Rakefile`, `justfile`, `package.json` scripts), the CI
+   (`Makefile`, `Rakefile`, `justfile`, `package.json` scripts) and each check's
+   subset form (one file, a test name, changed paths), the CI
    workflows (which checks are required, which run on main after merge), the
    deploy path and its rollback, how tests share state (which suites can run
    at once in separate worktrees), what makes a fresh worktree runnable
@@ -102,7 +103,7 @@ Keep the full local test run in the loop within `test_budget` (default 5 min); o
      lacks: fresh-context review with "PASS is a claim" (template §VI.3),
      "Ask before anything you cannot take back" with the reversibility test
      (§VIII.2), causes before symptoms (§III), no pre-existing failures
-     (§V.2), pass-or-fail verification (§VI.7), the delivery ladder (§VII.7). Then note
+     (§V.2), every check runs on a subset (§V.5), pass-or-fail verification (§VI.7), the delivery ladder (§VII.7). Then note
      the repo's own number for each clause the kit cites, by its `CLAUSES` name in
      `config.py`: `people_data`, `irreversible`, `file_edit`, `no_hacks`, `root_cause`,
      `three_fixes`, `evidence_from`, `evidence_to`, `authority`, `owner_correction`;
