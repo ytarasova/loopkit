@@ -30,7 +30,7 @@ because agy goes over ACP in phase 1 (decision D2).
   caller's environment, so Claude subagents only ever run on the owner's login. Recommended: yes.
 - D5. Concurrency caps: 2 Claude tasks and 4 agy tasks at once, one queue per backend, the rest wait. Owner's numbers.
 - D6. Packaging: loopkit ships the client, the skill and the daemon's source; the daemon runs only when the owner
-  starts it (`a2a.py serve`), in a venv `uv` builds from pinned versions. Nothing starts at login. Recommended: yes.
+  starts it (`a2a.py serve`), in a venv `uv` builds from pinned versions. Nothing starts at login. Owner's ruling, 2026-12-17: once the hive is retired, the first loopkit session starts the daemon if it is not running (two starts end with one daemon; a failed start is visible); until then it starts by hand only. Recommended: yes.
 
 ## 3. Components (phase 1)
 
