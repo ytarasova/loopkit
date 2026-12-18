@@ -27,7 +27,7 @@ DEFAULTS = {
     "ends_at": "pr",  # "pr": the goal ends at an open PR; "production": it ends on gates read after deploy
     "orchestrator": "Opus 5.5",  # the default; the intent recommends Opus 5.5 or Fable 5.2 per goal (models.md)
     "subagents": "claude",  # "claude": today's rules (sonnet builds, haiku mechanical, opus/fable design/review/diagnosis); "agy": everything below L3
-    "subagent_command": "agy --dangerously-skip-permissions -p",  # start command for an agy subagent, non-empty string
+    "subagent_command": "agy --dangerously-skip-permissions",  # start command for an agy subagent, without -p or --model
     "subagent_models": {"build": "", "review": ""},  # named model per kind of work; both required when subagents is "agy"
     "subagent_models_allowed": [],  # regexes each named subagent model must match when non-empty
     "review_model_differs": False,  # true refuses build equal to review in subagent_models
@@ -85,8 +85,11 @@ def load() -> dict:
         bad.append('builder is now subagents; rename "builder" to "subagents" ("claude" or "agy")')
     if cfg["subagents"] not in ("claude", "agy"):
         bad.append(f'subagents is {cfg["subagents"]!r}; use "claude" or "agy"')
-    if not isinstance(cfg["subagent_command"], str) or not cfg["subagent_command"].strip():
+    cmd = cfg["subagent_command"]
+    if not isinstance(cmd, str) or not cmd.strip():
         bad.append("subagent_command must be a non-empty string")
+    elif re.search(r"(?:^|\s)(?:-p|--print)(?:\s|$)|(?:^|\s)--model(?:=|\s|$)", cmd):
+        bad.append(f"subagent_command is {cmd!r}; omit -p, --print, and --model because the kit adds --model <id> -p itself")
     sm_raw = cfg["subagent_models"]
     if isinstance(sm_raw, dict) and not set(sm_raw) - {"build", "review"} and all(isinstance(v, str) for v in sm_raw.values()):
         sm_ok = True
@@ -192,6 +195,27 @@ def load() -> dict:
         cfg["assurance"] = [c for c in cfg["assurance"] if str(c).lower() != "mutation"]  # a partial map keeps the default for each key it leaves out
     cfg["clauses"] = {**CLAUSES, **cl}  # a partial map keeps the kit's number for every rule it leaves out
     return cfg
+
+
+def subagent_start(cfg: dict, kind: str, risk: str) -> str:
+    """Return `<subagent_command> --model <id> -p` for an agy subagent of `kind` at `risk`."""
+    if cfg.get("subagents") != "agy":
+        raise ValueError(f'subagent_start requires subagents="agy", got {cfg.get("subagents")!r}')
+    if kind not in ("build", "review"):
+        raise ValueError(f'kind must be "build" or "review", got {kind!r}')
+    if risk not in ("R0", "R1", "R2"):
+        raise ValueError(f'risk must be "R0", "R1", or "R2", got {risk!r}')
+    cmd = cfg.get("subagent_command", "")
+    if not isinstance(cmd, str) or not cmd.strip():
+        raise ValueError("subagent_command must be a non-empty string")
+    models = cfg.get("subagent_models")
+    if not isinstance(models, dict) or kind not in models:
+        raise ValueError(f"subagent_models.{kind} is missing")
+    entry = models[kind]
+    model = entry.get(risk, "") if isinstance(entry, dict) else entry
+    if not isinstance(model, str) or not model.strip():
+        raise ValueError(f"subagent_models.{kind} has no model for {risk}")
+    return f"{cmd.strip()} --model {model.strip()} -p"
 
 
 def goal_base(cfg: dict, slug: str, date: str = "") -> str:
