@@ -83,7 +83,7 @@ BUILDS = re.compile(r"^\w+\s+fixes\b|(?:[,;:.]|\band\b|\bthen\b)\s*(?:then\s+)?(
 # A step's Model line: a Claude name, or exactly one of five gemini names as a whole token (no `\w / : -` or `.\w` after it, so a full stop ends it).
 STEP_MODEL = (r"\bModel:\s*(?:(?:haiku|sonnet|opus)\b|(?:gemini-pro-orchestrator-neon|gemini-4-neon-high|gemini-4-neon-xhigh"
               r"|gemini-4-hydrogen-high|gemini-4-hydrogen-low)(?![\w/:-]|\.\w))")
-BIG_MODEL = re.compile(r"\bModel:\s*(?:[a-z]+-)?(opus|fable)\b", re.I)
+BIG_MODEL = re.compile(r"\bModel:\s*(?:[a-z]+-)?(opus\b|fable\b|gemini-4-neon-xhigh(?![\w/:-]|\.\w))", re.I)
 
 
 def plan_steps(body: str) -> list[tuple[str, str]]:

@@ -2216,8 +2216,9 @@ def opus_build_test() -> None:
                      "Diagnosis of the red gate. Model: opus.", "Review of the diff. Model: opus.", "Diagnose the failing build. Model: opus.",
                      "Design the build pipeline. Model: opus.", "Review the fix. Model: opus.", "Design the port for pages. Model: opus.",
                      "Orchestrate the lead. Model: opus.", "Security review of the login. Model: opus.", "UX review. Model: fable.",
-                     "Final review. Model: opus."):
+                     "Final review. Model: opus.", "Review the diff. Model: gemini-4-neon-xhigh.", "Build it. Model: gemini-4-neon-high."):
             assert said not in whole(fine), fine
+        assert said in whole("Build it. Model: gemini-4-neon-xhigh.")
         for built in ("Core: the parser. Model: opus.", "Adapter and CLI,\n   wired in. Model: opus.", "Docs. Model: fable.",
                       "Implement the review module per the design doc. Model: opus.", "Build it. Model: **opus**.", "Build it. Model: `opus`.",
                       "Build it. Model: claude-opus-5-5.", "Build it. Model: claude-fable-5-2.", "Build it. Model: Opus 5.5.",
