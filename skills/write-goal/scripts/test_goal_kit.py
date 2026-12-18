@@ -3606,6 +3606,50 @@ def kit_flow_test() -> None:
                         assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
 
 
+def token_spend_test() -> None:
+    """token-spend.py: a fixture project with a human turn (an agy call in it), a tool result, a wake turn and a subagent file,
+    run with --merged 2: the class counts, one dollar figure worked by hand, the agy count and the per-PR Signal."""
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def user(content, **extra) -> dict:
+        return {"type": "user", "timestamp": now, "message": {"content": content}, **extra}
+
+    def asst(model, usage, *blocks) -> dict:
+        return {"type": "assistant", "timestamp": now, "message": {"model": model, "usage": usage, "content": list(blocks)}}
+
+    sonnet = {"input_tokens": 1000, "cache_creation_input_tokens": 2000, "cache_read_input_tokens": 10000, "output_tokens": 500,
+              "cache_creation": {"ephemeral_5m_input_tokens": 1000, "ephemeral_1h_input_tokens": 1000}}
+    main_rows = [
+        user("do it", origin={"kind": "human"}),
+        asst("claude-sonnet-5-5", sonnet, {"type": "tool_use", "name": "Bash", "input": {"command": "agy run x"}}),
+        user([{"type": "tool_result", "content": "ok"}]),
+        user("<cross-session-message from=a>hi</cross-session-message>"),
+        asst("claude-opus-5-5", {"input_tokens": 100, "output_tokens": 100}),
+    ]
+    with tempfile.TemporaryDirectory() as tmp:
+        sub = os.path.join(tmp, "-x-loopkit", "s1", "subagents")
+        os.makedirs(sub)
+        with open(os.path.join(tmp, "-x-loopkit", "s1.jsonl"), "w") as f:
+            f.write("\n".join(json.dumps(r) for r in main_rows) + "\nnot json\n")
+        with open(os.path.join(sub, "a.jsonl"), "w") as f:
+            f.write(json.dumps(asst("claude-sonnet-5-5", {"input_tokens": 1000, "output_tokens": 0})) + "\n")
+        r = run_cli("token-spend.py", "--projects-dir", tmp, "--merged", "2", "--json", cwd=tmp)
+        assert r.returncode == 0, r.stderr
+        out = json.loads(r.stdout)
+        counts = {c: v["tasks"] for c, v in out["classes"].items()}
+        assert counts == {"human": 1, "wake": 1, "notification": 0, "other": 0, "subagent": 1}, counts
+        # sonnet $2 in / $10 out, cache read 5%: 1000*2 + 1000*2*1.25 + 1000*2*2 + 10000*2*0.05 + 500*10 = 14,500 millionths
+        assert abs(out["classes"]["human"]["usd"] - 0.0145) < 1e-9, out["classes"]["human"]
+        assert out["agy"]["calls"] == 1 and abs(out["agy"]["usd"] - 0.0145) < 1e-9, out["agy"]
+        assert out["skipped_lines"] == 1
+        assert abs(out["total_usd"] - 0.0189) < 1e-9 and abs(out["usd_per_merged_pr"] - 0.00945) < 1e-9, out
+        text = run_cli("token-spend.py", "--projects-dir", tmp, "--merged", "2", cwd=tmp).stdout
+        assert "Claude $ per merged PR: 0.01 (window 7 days, 2 PRs)" in text, text
+
+
+TESTS += (token_spend_test,)
+
+
 def main() -> None:
     """The suite as a script (the kit-in-a-repo job runs it so): every test one after the other, `goal kit ok` last.
     pytest collects the same tests one by one (see conftest.py)."""
