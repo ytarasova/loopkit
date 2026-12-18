@@ -247,6 +247,8 @@ def resolve_level_record(tmux_session_name: str, level_dirs: Sequence[str] | Non
         return None
     dirs = list(level_dirs) if level_dirs is not None else ([os.path.join(os.environ["ADE_STATE"], "ade-levels")] if os.environ.get("ADE_STATE") else [os.path.join(os.path.expanduser("~/.local/state"), "ade-levels")] + ([os.path.join(os.environ["XDG_STATE_HOME"], "ade-levels")] if os.environ.get("XDG_STATE_HOME") else []))
     for folder in dirs:
+        if not folder:
+            continue
         try:
             # O_NOFOLLOW only guards the last component: strip trailing slashes so a symlinked dir is not followed
             dfd = os.open(folder.rstrip("/") or "/", os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
@@ -314,6 +316,11 @@ class PeerRegistry:
         with self._lock:
             self._prune_dead_locked(procs, snap_at)
             return tuple(self._by_pid.values())
+
+    def is_registered(self, session: RegisteredSession) -> bool:
+        """True if this exact session object is still registered (no process snapshot)."""
+        with self._lock:
+            return self._by_pid.get(session.session_pid) is session
 
     def _proc_matches(self, proc: ProcInfo | None, pid: int, start: int, pidver: int | None, cmd: str | None = None, *, live_pidver: bool = False) -> bool:
         if proc is None or proc.pid != pid or proc.start_time != start or (cmd is not None and proc.command != cmd):

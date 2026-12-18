@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -289,6 +289,10 @@ class SessionRegistry:
         with self._lock:
             now_mono = self._clock()
             self._prune_stamps_locked(now_mono, live_ids, snap_at)
+            if not reg.is_registered(sender):
+                raise peer.PeerIdentityError("pid_gone", "sender session is no longer registered")
+            if not reg.is_registered(recipient_session):
+                raise _RequestRefusal("unknown_recipient")
             first = self._stamps.get(key)
             if first is not None and first.sender_session is sender and first.recipient_session is recipient_session:
                 return first  # a repeat stamp refreshes nothing
@@ -303,10 +307,14 @@ class SessionRegistry:
             self._stamps[key] = entry
             self._stamps.move_to_end(key)
             mine = [k for k, st in self._stamps.items() if st.sender_session is sender]
-            for old in mine[: max(0, len(mine) - MAX_STAMPS_PER_SENDER)]:
+            for old in mine[: max(0, len(mine) - min(MAX_STAMPS_PER_SENDER, self._max_stamps))]:
                 del self._stamps[old]  # one session cannot evict the others' stamps
             while len(self._stamps) > self._max_stamps:
-                self._stamps.popitem(last=False)
+                # drop the oldest stamp of the busiest sender, never a quiet sender's only stamp
+                counts = Counter(id(st.sender_session) for st in self._stamps.values())
+                top = max(counts.values())
+                victim = next(k for k, st in self._stamps.items() if counts[id(st.sender_session)] == top)
+                del self._stamps[victim]
         return entry
 
     def verify(
@@ -334,7 +342,9 @@ class SessionRegistry:
         key = (receiver.name, sender.session_id, norm_sha)
         with self._lock:
             self._prune_stamps_locked(self._clock(), live_ids, snap_at)
-            stamp = self._stamps.get(key)
+            if not reg.is_registered(sender) or not reg.is_registered(receiver):
+                return ("unknown", None, receiver_card, norm_sha)
+            stamp =self._stamps.get(key)
             if stamp is None or stamp.sender_session is not sender or stamp.recipient_session is not receiver:
                 return ("unknown", None, receiver_card, norm_sha)
             del self._stamps[key]

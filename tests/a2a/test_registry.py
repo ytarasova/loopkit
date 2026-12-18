@@ -487,6 +487,85 @@ class PeerRegistryServerTests(unittest.TestCase):
             reg.stamp(self._cred(101), to="leaf", sha256=h)
         self.assertIs(reg._stamps[("leaf", "boss", h)].sender_session, succ["s"])
 
+    def _kill(self, reg: registry.SessionRegistry, *pids: int) -> None:
+        """Remove fake processes and let the peer registry prune the dead sessions."""
+        for pid in pids:
+            del self.procs[pid]
+        inner = reg._peer_registry
+        assert inner is not None
+        inner.list_sessions()
+
+    def test_stamp_refused_when_sender_dies_after_snapshot(self) -> None:
+        reg = self._start_server().registry
+        for pid in (101, 301):
+            reg.register(self._cred(pid))
+        self._after_list_once(reg, lambda: self._kill(reg, 101))
+        with self.assertRaises(peer.PeerIdentityError):
+            reg.stamp(self._cred(101), to="leaf", sha256=hashlib.sha256(b"x").hexdigest())
+        self.assertEqual(len(reg._stamps), 0)
+
+    def test_stamp_refused_when_recipient_dies_after_snapshot(self) -> None:
+        reg = self._start_server().registry
+        for pid in (101, 301):
+            reg.register(self._cred(pid))
+        self._after_list_once(reg, lambda: self._kill(reg, 301, 302))
+        with self.assertRaises(registry._RequestRefusal):
+            reg.stamp(self._cred(101), to="leaf", sha256=hashlib.sha256(b"x").hexdigest())
+        self.assertEqual(len(reg._stamps), 0)
+
+    def test_verify_with_dying_recipient_consumes_nothing_and_keeps_successor_stamp(self) -> None:
+        reg = self._start_server().registry
+        for pid in (101, 301):
+            reg.register(self._cred(pid))
+        h = hashlib.sha256(b"same text").hexdigest()
+        reg.stamp(self._cred(101), to="leaf", sha256=h)
+
+        def recipient_dies() -> None:
+            self._kill(reg, 301, 302)
+
+        self._after_list_once(reg, recipient_dies)
+        self.assertEqual(reg.verify(self._cred(302), sha256=h, sender_pid=101)[0], "unknown")
+        self.assertEqual(len(reg._stamps), 1)  # the dead recipient's stamp was not consumed here
+
+        def successor_stamped() -> None:
+            self._kill(reg, 303)
+            self.procs[304] = _make_proc(304, 300, "claude", start_time=400)
+            reg.register(self._cred(304))
+            reg.stamp(self._cred(101), to="leaf", sha256=h)
+
+        self.procs[303] = _make_proc(303, 300, "claude", start_time=300)
+        reg.register(self._cred(303))
+        reg.stamp(self._cred(101), to="leaf", sha256=h)
+        self._after_list_once(reg, successor_stamped)
+        self.assertEqual(reg.verify(self._cred(303), sha256=h, sender_pid=101)[0], "unknown")
+        self.assertIn(("leaf", "boss", h), reg._stamps)
+        self.assertEqual(reg.verify(self._cred(304), sha256=h, sender_pid=101)[0], "above")
+
+    def test_global_cap_evicts_busiest_senders_oldest_stamp(self) -> None:
+        reg = self._start_server(max_stamps=3).registry
+        for pid in (101, 201, 301, 401):
+            reg.register(self._cred(pid))
+        sha = [hashlib.sha256(str(i).encode()).hexdigest() for i in range(4)]
+        reg.stamp(self._cred(401), to="leaf", sha256=sha[0])  # quiet sender, oldest stamp
+        reg.stamp(self._cred(101), to="leaf", sha256=sha[1])
+        reg.stamp(self._cred(101), to="leaf", sha256=sha[2])
+        reg.stamp(self._cred(201), to="leaf", sha256=sha[3])
+        self.assertEqual(
+            set(reg._stamps),
+            {("leaf", "sibling", sha[0]), ("leaf", "boss", sha[2]), ("leaf", "mid", sha[3])},
+        )
+
+    def test_level_dir_symlink_stops_and_empty_entry_is_skipped(self) -> None:
+        empty = self.tmp / "empty-levels"
+        empty.mkdir()
+        link = self.tmp / "link-levels"
+        link.symlink_to(empty)
+        for entry in (str(link), str(link) + "/"):
+            self.assertIsNone(peer.resolve_level_record("leaf", [entry, str(self.levels_dir_2)]))
+        rec = peer.resolve_level_record("leaf", ["", str(self.levels_dir)])
+        assert rec is not None
+        self.assertEqual(rec.level, "L2")
+
     def test_restarted_recipient_cannot_verify_predecessor_stamp(self) -> None:
         reg = self._start_server().registry
         for pid in (101, 301):
