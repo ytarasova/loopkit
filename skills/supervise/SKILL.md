@@ -15,7 +15,7 @@ The `supervise` duties belong to `chief` (`L0`), the owner's single interface. N
 
 ## Messaging
 
-Sessions message with `hive_send` (`hive_list`), never `SendMessage` or `ade send`/`tmux send-keys` (except slash commands or non-Claude targets when empty with no dialog). Send only what changes the receiver's next action: blockers, owner decisions, routed rulings, and moved ETAs go at once; everything else goes in the lead's hourly report to `chief` (merged and live, blocked, needs the owner, tracker lines batched). Epics report to their lead only. Time stamps come from `date`.
+Claude-to-Claude messaging uses `hive_send` (`hive_list`), never `SendMessage`. Leads and `chief` steer and message interactive sessions (WezTerm tmux or Orca) with `ade send <session> <text>`, never raw `tmux`. Send only what changes the receiver's next action: blockers, owner decisions, routed rulings, and moved ETAs go at once; everything else goes in the lead's hourly report to `chief` (merged and live, blocked, needs the owner, tracker lines batched). Epics report to their lead only. Time stamps come from `date`.
 
 ## Models, intake, and goal creation
 
@@ -32,7 +32,7 @@ An epic is a sizeable, long-running Neon (`agy`), Sonnet, or Opus goal session. 
 5. Where a project has no lead, run `orchestrate`'s sweep directly (scaffold with `new-goal.py --level epic --parent <your name>`, review PRs in your own thread, clean up completed worktrees by exact path).
 6. Report to the owner: blockers, decisions (context, recommendation, interim action) and rulings at once; landings and hourly summaries in digests. Search earlier rulings before asking.
 7. Handle batched issue-tracker writes sent by leads (`<tracker>: <what, which issue, why, source>`).
-8. Start sessions via the host launcher (`ade new <branch> "<brief>" --progress <progress file>`) with `--dangerously-skip-permissions`. Never approve permission/trust prompts, start subagents, force-push, or change files via shell scripting (Read, Edit, Write only).
+8. Start every session interactively and visibly via `ade new <branch> "<brief>" --progress <progress file>` with `--dangerously-skip-permissions` (no `agy -p`, one-shot `agy-run`, or hidden background agent processes). Never approve permission/trust prompts, start subagents, force-push, or change files via shell scripting (Read, Edit, Write only).
 
 ## Shipping
 

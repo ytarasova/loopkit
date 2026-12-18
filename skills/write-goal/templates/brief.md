@@ -25,7 +25,7 @@ it, then CONSTITUTION.md and CLAUDE.md.
 - Files: change files only with the Read, Edit and Write tools; no `sed -i`, no python or node
   file writes, no heredocs, `>` or `>>` or `tee` into files. Bash runs programs only; a program's own output file (a test
   report, a build artifact) is fine. (Claude hooks do not run inside `agy`, so hold yourself to these rules directly.)
-- Messages: report to your lead only with `hive_send`, never by typing into a pane. Send blockers, decisions for the owner, the owner's rulings and moved ETAs at once; everything else in digests. No acks, plans or progress notes. Time stamps come from `date`.
+- Messages: Claude-to-Claude messaging uses `hive_send`; leads steer and message interactive sessions (WezTerm tmux and Orca) with `ade send <session> <text>`, never raw `tmux`. All sessions run interactively and visibly via `ade new` (no `agy -p`, one-shot `agy-run`, or hidden background processes). Send blockers, decisions for the owner, the owner's rulings and moved ETAs at once; everything else in digests. No acks, plans or progress notes. Time stamps come from `date`.
 - Load: do not start a synthetic CPU burner or load generator. A timing or flaky reproduction runs as
   one job, under the repo's heavy-check lock if it has one; the pressure comes from shrinking the budget inside the test.
 - A step you refuse or cannot take goes to the owner under Waiting on as a command they can run; never to another
