@@ -684,7 +684,8 @@ time.sleep(30)
                 self.assertEqual(argv[-2], "-p")
                 prompt = argv[-1]
                 expected_preamble = (
-                    "Run the repo's heavy checks (tests, lint, type checks) as `heavy <worktree> <command>`, never bare.\n"
+                    "Run whole-repo checks (the full lint, type check or test tier) as `heavy <worktree> <command>`, never bare. "
+                    "Run checks on named files directly, without heavy.\n"
                     "Stop every background server you started, by pid, before finishing.\n"
                     "Read no .env file or credential."
                 )
