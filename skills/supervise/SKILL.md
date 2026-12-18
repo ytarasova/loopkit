@@ -47,10 +47,11 @@ A session without the hive keeps ListAgents, SendMessage and the pane-id lookup 
 
 ## Models
 
-The levels write no code (plans, progress, evidence and pages excepted). Build steps go to sonnet subagents (haiku
-when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses and reviews.
-Every subagent dispatch names its model. An opus dispatch's description starts with review, design, diagnose, research,
-audit or verify. A fork runs on the session's model, so never fork to build.
+The levels write no code (plans, progress, evidence and pages excepted). Subagents run on agy through `/loopkit:agy`,
+not the `Agent` tool (never fork to build), at the level for their role: `build` (`gemini-pro-orchestrator-neon`,
+default; agy routes Neon for planning and review and Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`,
+every review including the UX review), and `probe` (`gemini-4-hydrogen-low`, read-only lookups and counts); no other
+models are allowed. Every call passes `--model`, never `agy`'s default model; orchestrator and L3 threads stay Claude.
 
 ## Your job
 

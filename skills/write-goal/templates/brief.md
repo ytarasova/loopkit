@@ -19,6 +19,11 @@ it, then CONSTITUTION.md and CLAUDE.md.
   response it got, the CLI command and its console output, UI screenshots at an https URL. Tests are Assurance, never
   a use case's proof; `check-pr.py` refuses a use case proven only by test-runner output.
 - Granted, in the owner's words: {{FILL: each permission with its command, e.g. "merge each PR with `gh pr merge --squash --admin` once its pre-merge checks pass, RFCs included", or "none"}}.
+- Subagents: run all subagents on `agy` through `/loopkit:agy` (not the `Agent` tool; never fork to build) at the level
+  for their role: `build` (`gemini-pro-orchestrator-neon`, default; `agy` routes Neon for planning and review and
+  Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`, every review including the UX review), and `probe`
+  (`gemini-4-hydrogen-low`, read-only lookups and counts); no other models are allowed. Every call passes `--model`,
+  never `agy`'s default model; your own thread stays Claude.
 - Files: you and every subagent you start change files only with the Read, Edit and Write tools; no `sed -i`, no python or node
   file writes, no heredocs, `>` or `>>` or `tee` into files. Bash runs programs only; a program's own output file (a test
   report, a build artifact) is fine. Put this rule in every subagent prompt.

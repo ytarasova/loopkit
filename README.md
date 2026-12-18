@@ -13,6 +13,7 @@ skills are generic; `adopt` fits them to each repo.
 | `loopkit:optimize` | Sets up a score over many of a system's users' tasks and the loop that raises it, with evo doing the search: cases, a scorer, gates against a false gain, and one PR per run. |
 | `loopkit:orchestrate` | The project orchestrator (L2) for one repo: dispatches goals, reads their progress files and reports, cleans up after each merge. |
 | `loopkit:supervise` | The chief of agents (L1): reads each L2's and L3's progress file and reports, routes the owner's rulings, reports to the owner, copying L0 on landings. |
+| `loopkit:agy` | Dispatches subagent work to the `agy` CLI via `skills/agy/scripts/agy-run` (always passing `--model`: `build` uses `gemini-pro-orchestrator-neon`, `review` uses `gemini-4-neon-xhigh` for every review including the UX review, `probe` uses `gemini-4-hydrogen-low` for read-only lookups and counts; no other models allowed), keeping orchestrators in Claude. |
 
 Agents run in four levels. L0 (chief of staff) reports to the owner; L1 (chief of agents) to the owner, its parent field L0; L2 (project
 orchestrator, one per repo) to L1; L3 (a goal session) to its L2, or to the L1 in a repo with no L2. L0 and L1 report to
