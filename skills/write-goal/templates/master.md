@@ -28,7 +28,8 @@ names the use cases it proves, and every changeset's evidence is told by them.
 
 ## Models
 
-Orchestrator: {{FILL: Opus 5.5 or Fable 5.2}}, because {{FILL: the reason, from write-goal's models.md}}. Each step below names its
+Orchestrator: {{FILL: Opus 5.5 or Fable 5.2}}, because {{FILL: the reason, from write-goal's models.md}}. It is the model for design
+decisions; the goal session itself starts with `--model sonnet`. Each step below names its
 subagent's model (haiku, sonnet, opus or fable) and why; a step that writes code is on sonnet, or haiku when mechanical, and
 opus or fable only for R2 and design. Reviewers run on at least the model of what they review.
 

@@ -108,7 +108,7 @@ class AgyRunTests(unittest.TestCase):
         _, payload = self.parse_fake_output(res.stdout)
         argv = payload["argv"]
         self.assertEqual(argv[-2], "-p")
-        self.assertEqual(argv[-1], "check this repo")
+        self.assertTrue(argv[-1].endswith("\n\ncheck this repo"), argv[-1])
 
     def test_model_follows_level(self):
         expected = {
@@ -153,7 +153,7 @@ class AgyRunTests(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stderr)
         _, payload = self.parse_fake_output(res.stdout)
-        self.assertEqual(payload["argv"][-1], "rel-bin")
+        self.assertTrue(payload["argv"][-1].endswith("\n\nrel-bin"), payload["argv"][-1])
 
     def test_brief_file_is_read(self):
         brief = os.path.join(self.root, "brief.txt")
@@ -163,7 +163,8 @@ class AgyRunTests(unittest.TestCase):
         res = self.run_wrapper(["--level", "build", "--cwd", self.workdir, "--brief-file", brief])
         self.assertEqual(res.returncode, 0, res.stderr)
         _, payload = self.parse_fake_output(res.stdout)
-        self.assertEqual(payload["argv"][-2:], ["-p", content])
+        self.assertEqual(payload["argv"][-2], "-p")
+        self.assertTrue(payload["argv"][-1].endswith("\n\n" + content), payload["argv"][-1])
 
     def test_brief_file_dash_reads_stdin_and_closes_child_stdin(self):
         res = self.run_wrapper(
@@ -172,7 +173,8 @@ class AgyRunTests(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stderr)
         _, payload = self.parse_fake_output(res.stdout)
-        self.assertEqual(payload["argv"][-2:], ["-p", "Brief from stdin\n"])
+        self.assertEqual(payload["argv"][-2], "-p")
+        self.assertTrue(payload["argv"][-1].endswith("\n\nBrief from stdin\n"), payload["argv"][-1])
         self.assertEqual(payload["stdin"], "")
 
     def test_positional_prompt_does_not_leak_caller_stdin(self):
@@ -182,7 +184,8 @@ class AgyRunTests(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stderr)
         _, payload = self.parse_fake_output(res.stdout)
-        self.assertEqual(payload["argv"][-2:], ["-p", "- leading dash `cmd`"])
+        self.assertEqual(payload["argv"][-2], "-p")
+        self.assertTrue(payload["argv"][-1].endswith("\n\n- leading dash `cmd`"), payload["argv"][-1])
         self.assertEqual(payload["stdin"], "")
 
     def test_exit_code_passes_through(self):
@@ -252,7 +255,8 @@ class AgyRunTests(unittest.TestCase):
         self.assertEqual(payload["argv"][payload["argv"].index("--output-format") + 1], "json")
         self.assertEqual(payload["argv"][payload["argv"].index("--print-timeout") + 1], "90s")
         self.assertEqual(payload["argv"][payload["argv"].index("--add-dir") + 1], self.root)
-        self.assertEqual(payload["argv"][-2:], ["-p", "audit"])
+        self.assertEqual(payload["argv"][-2], "-p")
+        self.assertTrue(payload["argv"][-1].endswith("\n\naudit"), payload["argv"][-1])
 
     def test_stderr_is_streamed_and_logged(self):
         res = self.run_wrapper(
@@ -284,7 +288,8 @@ class AgyRunTests(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stderr)
         _, payload = self.parse_fake_output(res.stdout)
-        self.assertEqual(payload["argv"][-2:], ["-p", "via-path"])
+        self.assertEqual(payload["argv"][-2], "-p")
+        self.assertTrue(payload["argv"][-1].endswith("\n\nvia-path"), payload["argv"][-1])
 
     def test_prompt_and_brief_file_validation(self):
         brief = os.path.join(self.root, "b2.txt")
@@ -657,6 +662,61 @@ time.sleep(30)
                     _, payload = self.parse_fake_output(res.stdout)
                     argv = payload["argv"]
                     self.assertEqual(argv[argv.index("--model") + 1], expected_model, (raw, level, extra))
+
+    def test_preamble_included_with_heavy_on_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            heavy_dir = os.path.join(td, "heavy-bin")
+            os.makedirs(heavy_dir)
+            self._write_script(os.path.join(heavy_dir, "heavy"), "#!/bin/sh\nexit 0\n")
+
+            brief = os.path.join(td, "brief.md")
+            with open(brief, "w", encoding="utf-8") as f:
+                f.write("brief body\n")
+
+            for args, body in (
+                (["--cwd", self.workdir, "do the thing"], "do the thing"),
+                (["--cwd", self.workdir, "--brief-file", brief], "brief body\n"),
+            ):
+                res = self.run_wrapper(args, env={"PATH": heavy_dir})
+                self.assertEqual(res.returncode, 0, res.stderr)
+                _, payload = self.parse_fake_output(res.stdout)
+                argv = payload["argv"]
+                self.assertEqual(argv[-2], "-p")
+                prompt = argv[-1]
+                expected_preamble = (
+                    "Run whole-repo checks (the full lint, type check or test tier) as `heavy <worktree> <command>`, never bare. "
+                    "Run checks on named files directly, without heavy.\n"
+                    "Stop every background server you started, by pid, before finishing.\n"
+                    "Read no .env file or credential."
+                )
+                self.assertEqual(prompt, f"{expected_preamble}\n\n{body}")
+
+    def test_preamble_omits_heavy_line_when_heavy_not_on_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            empty_dir = os.path.join(td, "empty-bin")
+            os.makedirs(empty_dir)
+
+            nonexec_dir = os.path.join(td, "nonexec-bin")
+            os.makedirs(nonexec_dir)
+            with open(os.path.join(nonexec_dir, "heavy"), "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\nexit 0\n")
+
+            expected_preamble = (
+                "Stop every background server you started, by pid, before finishing.\n"
+                "Read no .env file or credential."
+            )
+            for path_val in (empty_dir, nonexec_dir, ""):
+                res = self.run_wrapper(
+                    ["--cwd", self.workdir, "check the repo"],
+                    env={"PATH": path_val},
+                )
+                self.assertEqual(res.returncode, 0, (path_val, res.stderr))
+                _, payload = self.parse_fake_output(res.stdout)
+                argv = payload["argv"]
+                self.assertEqual(argv[-2], "-p")
+                prompt = argv[-1]
+                self.assertNotIn("heavy", prompt)
+                self.assertEqual(prompt, f"{expected_preamble}\n\ncheck the repo")
 
 
 if __name__ == "__main__":

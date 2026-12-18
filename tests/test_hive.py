@@ -51,11 +51,15 @@ class HiveTexts(unittest.TestCase):
             self.assertIn("hive-rule.md", text, skill)
             self.assertIn("hive_send", text, skill)
             self.assertNotIn("force-push or rewriting pushed history", text, skill)
-        for skill in ("supervise", "orchestrate"):  # the hive builds on the Messaging section: the pane-id way stays without it
+        for skill in ("supervise", "orchestrate"):
             text = " ".join(read(f"skills/{skill}/SKILL.md").split())
-            self.assertIn("ListAgents and SendMessage only", text, skill)
+            self.assertIn(
+                "Sessions message each other with hive_send, not SendMessage; a session lacking the tool runs /reload-plugins.",
+                text,
+                skill,
+            )
             self.assertIn("The address comes from the hive's registry, not from a pane id", text, skill)
-            self.assertIn("A session without the hive keeps ListAgents, SendMessage and the pane-id lookup as above", text, skill)
+            self.assertNotIn("A session without the hive keeps ListAgents, SendMessage", text, skill)
 
     def test_the_sender_side_names_the_shape_and_the_refusal(self):
         text = " ".join(read("skills/supervise/SKILL.md").split())

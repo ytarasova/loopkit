@@ -1,6 +1,7 @@
 {
   "push_state": false,
   "mutation": "none",
+  "subagents": "agy",
   "not_code": ["^README\\.md$", "^CHANGELOG\\.md$", "^changelog\\.d/[^/]+\\.md$"],
   "risk_r2": [
     "hooks/*",

@@ -1,13 +1,13 @@
 ---
 name: agy
-description: Use whenever a session is about to spawn a subagent (builder, reviewer, probe, diagnosis), or when the user says agy, Gemini or Antigravity.
+description: Use in a repo whose subagents setting is "agy" when spawning a worker (builder, non-R2 reviewer, probe), or when the user says agy, Gemini or Antigravity. Never for intake, goal drafting, design decisions or R2 review (those run on Claude Opus via the Agent tool).
 ---
 
 # agy subagents
 
-Every subagent (builder, reviewer, probe, diagnosis) runs on `agy` through `/loopkit:agy` and `agy-run`, not the `Agent` tool (never fork to build). Orchestrators (L1, L2) and an L3 goal session's own thread stay Claude. Using `agy` is the standard route and needs no extra word from the owner; the hive rule's exceptions do not cover it.
+Workers (build, non-R2 review, probe) run on `agy` through `/loopkit:agy` and `agy-run` (not the `Agent` tool; never fork to build), with a fallback to Claude Code Sonnet on 429, in a repo whose `.claude/loopkit.json` `subagents` setting is `"agy"`; otherwise Claude Code Sonnet (the public default is `"claude"`; Haiku when mechanical). Intake, goal drafting, design decisions and R2 review never route to `agy`: they run on Claude Opus via the `Agent` tool. Orchestrators (L1, L2) and an L3 goal session's own thread stay Claude. Using `agy` needs no extra word from the owner; the hive rule's exceptions do not cover it.
 
-Allowed models are `gemini-pro-orchestrator-neon`, `gemini-4-neon-xhigh`, and `gemini-4-hydrogen-low`; no others. Every call passes `--model` explicitly; never use `agy`'s default model.
+`agy-run`'s default models are `gemini-pro-orchestrator-neon` (`build`), `gemini-4-neon-xhigh` (`review`), and `gemini-4-hydrogen-low` (`probe`); a repo may override `build` (as one model id or per risk level `R0`/`R1`/`R2`) via `subagent_models.build` in `.claude/loopkit.json` (see Repo settings and `--risk` below). Every call passes `--model` explicitly; never use `agy`'s default model.
 
 `agy` always runs with `--dangerously-skip-permissions` (passed by `agy-run`), and Claude sessions run in bypass mode (`claude --dangerously-skip-permissions`, or `"permissions": {"defaultMode": "bypassPermissions"}` in `~/.claude/settings.json`), because a permission prompt in an unattended session leaves it stuck. Bypass mode does not skip Claude Code's own "can't parse this command" check (for example zsh `${=VAR}` expansions), so callers and briefs use plain separate commands.
 
@@ -15,15 +15,15 @@ Allowed models are `gemini-pro-orchestrator-neon`, `gemini-4-neon-xhigh`, and `g
 
 | Level | Model | Use for |
 | --- | --- | --- |
-| `build` | `gemini-pro-orchestrator-neon` | Builders (default): `agy` routes Neon for planning and review and Hydrogen for edits and tests |
-| `review` | `gemini-4-neon-xhigh` | Every review, the UX review included |
+| `build` | `gemini-pro-orchestrator-neon` | Builders (default, overridden by `subagent_models.build` in `.claude/loopkit.json` with `--risk R0\|R1\|R2`): `agy` routes Neon for planning and review and Hydrogen for edits and tests |
+| `review` | `gemini-4-neon-xhigh` | Every review but R2's, the UX review included |
 | `probe` | `gemini-4-hydrogen-low` | Read-only lookups and counts |
 
-`agy-run` defaults to `build` (`gemini-pro-orchestrator-neon`). Every review, including R2, security and the UX review, runs on `review` (`gemini-4-neon-xhigh`). Read-only lookups and counts use `probe` (`gemini-4-hydrogen-low`).
+`agy-run` defaults to `build` (`gemini-pro-orchestrator-neon`, or the repo's `subagent_models.build` entry when set and selected with `--risk R0|R1|R2`). Every non-R2 review (security and the UX review included) runs on `review` (`gemini-4-neon-xhigh`); an R2 review runs on Claude Opus via the `Agent` tool, never `agy`. Read-only lookups and counts use `probe` (`gemini-4-hydrogen-low`).
 
 ## Running a subagent
 
-The wrapper script lives at `<base>/scripts/agy-run` (where `<base>` is this skill's base directory shown when the skill loads). Write each brief file with the `Write` tool using a unique path per parallel run (never shell redirection):
+The wrapper script lives at `<base>/scripts/agy-run` (where `<base>` is this skill's base directory shown when the skill loads). Always start `agy` through `agy-run`, never a direct `agy` call (`agy-run` prepends the fixed preamble: "Run whole-repo checks (the full lint, type check or test tier) as `heavy <worktree> <command>`, never bare. Run checks on named files directly, without heavy." when `heavy` is on `PATH`, stop background servers by pid, read no `.env` or credential). Write each brief file with the `Write` tool using a unique path per parallel run (never shell redirection):
 
 ```bash
 python3 <base>/scripts/agy-run --level build --cwd /path/to/repo --brief-file /tmp/agy-brief-task.md
@@ -45,7 +45,7 @@ For `--level build`, `--risk R0|R1|R2` picks the matching `subagent_models.build
 
 ## Credentials, production, and quota
 
-Work that needs credentials or touches production stays on a Claude subagent. If an `agy` run fails on quota (`agy usage` shows what is left), rerun that brief at once as a Claude subagent and tell the orchestrator; never wait for the reset.
+Work that needs credentials or touches production stays on a Claude Sonnet subagent. If an `agy` run fails on 429 (quota; `agy usage` shows what is left), rerun that brief at once as a Claude Code Sonnet subagent and tell the orchestrator; never wait for the reset.
 
 ## Brief rules
 

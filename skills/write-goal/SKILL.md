@@ -51,7 +51,7 @@ A step at twice its budget stops and reports up with one recommendation (cut sco
 
 Same quality at higher speed: speed never comes from removing or loosening a gate, test, threshold or review level; it comes from not repeating identical proof, running side by side, caching and not waiting. A change to a gate proves a seeded fault is still caught. The full local test run stays in the loop with a time budget in `.claude/loopkit.json` (default 5 min); over budget is a defect with its own ticket, fixed by faster tests, never dropped or left to CI. One full loop per push, one at a time per laptop; fix rounds run only the failing files.
 
-Each step ships as its evidence is in (merged, read live, ticked), never batched. In the tracker: epic = `Issue:`, task = sub-issue, subtasks = checklist in that sub-issue (never issues of their own), written through the chief of staff (`SendMessage`).
+Each step ships as its evidence is in (merged, read live, ticked), never batched. In the tracker: epic = `Issue:`, task = sub-issue, subtasks = checklist in that sub-issue (never issues of their own), written through the chief of staff (`hive_send`).
 
 ## Risk levels and run rules
 
@@ -71,8 +71,8 @@ Evidence by level. Take the lowest level the change allows; the L2 may raise it,
 | Level | What it is | Evidence | Target, dispatch to merge |
 | --- | --- | --- | --- |
 | **R0** | Text, docs, config; outside every `risk_r2` path and `risk_r2_diff` pattern; at most 50 changed lines; text and docs only (a changed file not matched by `not_code`, and not under `plans_dir`, is not: R1 or R2); no logic. | CI green and one review line. No mutation. `check-pr.py` as it asks today. | 15 min |
-| **R1** | Ordinary logic. | The test first. Mutation (unless the repo's `mutation` setting is `none`): every mutant on the changed lines, with the repo's standard mutation tool, within the 10-minute box, covering tests only; `mutation: not-applicable, <why>` where there is no logic. One sonnet review and one fix round (open bug or security findings are always fixed and checked, however many rounds; only wording or evidence-format rounds go). `check-pr.py` as it asks today: Assurance, Evidence by use case with its live proof, Signal. A diff of at most about 200 changed lines (`r1_lines`; a warning). | 45 min |
-| **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An opus, fable or gemini-4-neon-xhigh independent review. Mutation (unless `mutation` is `none`): the full set of mutants for the diff, run with the repo's standard mutation tool, covering tests only, 20-minute box. Live proof and a signal. | 2 h |
+| **R1** | Ordinary logic. | The test first. Mutation (unless the repo's `mutation` setting is `none`): every mutant on the changed lines, with the repo's standard mutation tool, within the 10-minute box, covering tests only; `mutation: not-applicable, <why>` where there is no logic. One sonnet review and one fix round (run rules, below). `check-pr.py` as it asks today: Assurance, Evidence by use case with its live proof, Signal. A diff of at most about 200 changed lines (`r1_lines`; a warning). | 45 min |
+| **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An opus or fable independent review. Mutation (unless `mutation` is `none`): the full set of mutants for the diff, run with the repo's standard mutation tool, covering tests only, 20-minute box. Live proof and a signal. | 2 h |
 
 Verification uses the standard tool for the job: mutation with mutmut or cosmic-ray for Python and Stryker `--incremental` for
 TypeScript, lint with ruff, tests with the language's standard runner. A home-grown tool needs a stated reason and the L1's agreement.
@@ -81,15 +81,13 @@ A repo that is not mission critical sets `"mutation": "none"` in `.claude/loopki
 mutation result at any level and says it skipped it) and keeps `risk_r2` to the paths that can harm the owner's machine,
 data or credentials; everything else is at most R1 (tests plus one Sonnet review). The default is `"required"`.
 
-A step at twice its budget stops and reports up (cut scope or continue, never cut proof; Effort follows the ask). One ask per PR: found work gets its own ticket. First version small: open when it works and is green, improve later; a PR opens, or leaves
-draft, only when its evidence, review rounds and `check-pr.py` are done on its head; open to merge is CI, the merge and the release step, under 10 minutes.
+One ask per PR; a PR opens, or leaves
+draft, only when its evidence, review rounds and `check-pr.py` are done on its head; open to merge is CI, the merge and the release step, under 10 minutes (see Effort follows the ask for 2x-budget stops, found work, and small first versions).
 
 The run rules:
 
-- One review and one fix round at every level: an open bug or security finding is always fixed and that fix checked, however many rounds; only wording or evidence-format rounds go. R2 keeps independent review and live proof.
-- One full loop per push, one at a time per laptop (full local suite stays in the loop within its `.claude/loopkit.json` time budget, default 5 min; over budget gets a defect ticket, fixed by faster tests, never dropped or left to CI); fix rounds run only the failing files; reviewers read results and do not rerun them.
-- No stacking for independent PRs (straight off main); dependents start on the branch instead of waiting for merge.
-- Opus or fable only for R2 and design; the rest runs on sonnet or haiku.
+- One review and one fix round at every level: an open bug or security finding is always fixed and that fix checked, however many rounds; only wording or evidence-format rounds go. R2 keeps independent Opus or Fable review and live proof.
+- Opus or fable only for intake, goal drafting, design decisions and R2 review; the rest runs on sonnet or haiku.
 - The owner sets any depth.
 
 ## The lifecycle
@@ -97,7 +95,9 @@ The run rules:
 Done means the work's user can do it in the product, unaided, and the owner
 would accept it. Every rule below is a case of that.
 
-**Setting up**, before the owner runs `/goal`:
+**Setting up**, before the owner runs `/goal`. L1 hands the intent and pointers into the repo to one fresh Opus
+subagent, which writes the spec, the master plan and the brief; `check-goal.py` must pass. The owner approves only a
+scope change, an outward spec or R2: R0 and R1 start at once.
 
 1. `new-goal.py` writes the three files. Every blank reads `{{FILL: ...}}`.
 2. Measure the baselines (section 1), publish the tracking page and write its
@@ -117,15 +117,15 @@ would accept it. Every rule below is a case of that.
    removal and failure, with every choice about people or their data in
    "Decisions, answered". Log the check. Then send the owner the master plan,
    its Asks and its Models ("This is best handled by ...") as a notice and
-   start; the run does not wait for them. Their words, when they give them, go
+   start; the run waits for them only on a scope change, an outward spec or R2. Their words, when they give them, go
    on `progress.py <slug> approve "<their words>"`; an objection sends the
    work back to the step it names.
 6. Commit the three files on that branch and hand the owner the goal file.
 7. Starting the run. A long `/goal` typed or pasted into a running session
    lands as pasted text and never arms. Start the session with it as its first
-   argument (`claude "/goal <goal text>"`, `ade new <name> "/goal <goal text>"`),
+   argument (`claude --dangerously-skip-permissions --model sonnet "/goal <goal text>"`, `ade new <name> "/goal <goal text>" -a "${ADE_AGENT:-claude --dangerously-skip-permissions} --model sonnet"`),
    or send a short pointer goal that names the goal file and carries its
-   `Done means:` line. A session started this way runs with
+   `Done means:` line. A goal session is never started on the default model, and keeps
    `--dangerously-skip-permissions` (the `ADE_AGENT` setting). Then read the
    session for "Goal set"; without it no goal runs. A supervisor starting a goal for the owner sends
    [`templates/brief.md`](templates/brief.md) filled in: it starts the goal
@@ -136,7 +136,7 @@ would accept it. Every rule below is a case of that.
 **Levels and reports.** A goal session is an L3 (L0 chief of staff, L1 chief of agents, L2 project orchestrator). Its
 master plan header names `Level:` and `Parent:`, the session it reports to: its L2, or the L1 in a repo with no L2. It
 reports to its parent with SendMessage, never by typing into its pane. Each report to the parent (blocker, decision, finish, live, signal) is one line under `## Reports` in the progress
-file, written by `progress.py report`, and sent to the parent with SendMessage (`hive_send <parent>` with the hive loaded). The `orchestrate` skill (L2) and
+file, written by `progress.py report`; a blocker or decision is sent with SendMessage at once (`hive_send <parent>` with the hive loaded), the rest in digests. The `orchestrate` skill (L2) and
 the `supervise` skill (L1) hold the level table and each level's job. A ruling of the owner's that the parent routes to
 the session is taken by the one rule in the orchestrate skill's `hive-rule.md`.
 
@@ -148,8 +148,8 @@ first three, and a progress file with no tracking link:
   fixed before the next step, or goes under Waiting on with what blocks it.
   `report <blocker|decision|finish|live|signal> [<n>] "<text>"` adds one stamped
   line to the progress file's `## Reports` (`finish`, `live` and `signal` name the
-  merge `<n>`; `live` and `signal` take `--none "<reason>"` for text); the same
-  report is also sent to the parent with SendMessage. `dispatch <plan>.<step>` stamps the Log when a step is
+  merge `<n>`; `live` and `signal` take `--none "<reason>"` for text); it reaches
+  the parent as above. `dispatch <plan>.<step>` stamps the Log when a step is
   dispatched; `report finish <n> --step <plan>.<step> "<text>"` then ends the line with `level R<n>, target <t>m,
   actual <a>m` (R0 15m, R1 45m, R2 120m; `actual unknown (no dispatch stamp)` without the stamp, `over target` past it).
 - `scripts/page.py <slug>` writes the goal's page, static HTML with no script, to
@@ -168,8 +168,7 @@ first three, and a progress file with no tracking link:
   live view, when the repo has one (`view`), is updated with the progress
   file, then stamped with `progress.py <slug> view`.
 - An ask stated in chat goes into the master plan's Asks the same turn.
-- The owner's reader, the 30-minute watch, and what the owner is told (each
-  PR, "merged", an eta): [`owner-reader.md`](owner-reader.md), read before each dispatch.
+- The owner's reader, the 30-minute watch, and what the owner is told (blockers, decisions and rulings at once, digests for PRs, "merged", an eta): [`owner-reader.md`](owner-reader.md), read before each dispatch.
 - Main's tests are not changed to make a branch pass, unless that change is
   the ask, named in the master plan. A red on main (a test failing there, or a
   live fault such as security or data loss) is fixed first, as its own PR off
@@ -181,7 +180,7 @@ first three, and a progress file with no tracking link:
   goes nowhere new, nothing is deleted, nothing new is shown), as a ruling
   under Waiting on for the owner to see; work does not stop for it, but a
   shipping run does not deploy that path until the owner has seen it.
-- Look before you ask (search the owner's earlier rulings first; if answered, act); never stop to ask whether to continue.
+- Look before you ask (Effort follows the ask); never stop to ask whether to continue.
 - A worker silent for 10 minutes (no commit, no file change, no process) is
   replaced ([`subagents.md`](subagents.md)). Keep the machine under about 80% load; when CI runners
   back up, group work into fewer PRs. `max_parallel` is a ceiling, not a quota.
@@ -196,17 +195,17 @@ reminder, a "why did I have to") is a row of Owner corrections that turn.
 
 **The tracking page.** The owner follows the run on one page, never by reading the state branch. Before the first push, publish it with the claude-artifacts tools (`publish_version`, a new artifact, private to its owner; sharing is the owner's choice) and write its link at the top of the progress file, `Tracking: https://claude.ai/artifact/... ETA: 2026-12-17 14:00 EST`, the template's first blank. ETA means merged and live, from measured times, in the owner's local time (`date +%Z`, never UTC), with no idle nights or weekends in it; watch windows are listed separately and block nothing. `check-goal.py` fails a progress file without that line, an ETA in UTC, or one earlier than the Now line. Every open plan carries its own ETA (`- Plan N ETA: YYYY-MM-DD HH:MM <zone>`) under What is left, restated at every state change; a finished plan needs none. At every push of the progress file, republish the page from the files as pushed, so it is never behind the branch. The run ends with one self-contained evidence report: a new page, private to the owner, built from `evidence/goal.md` and the PR bodies, that a reader follows without the repo.
 
-**The tracker**, for a repo whose settings name one (`tracker` in `.claude/loopkit.json`, written by `adopt`). A goal tracks one parent issue, the master plan's `Issue:` line, with its title, as `Issue: ABC-12: <title>` (`check-goal.py` fails a master plan without it). Issues the run files are sub-issues of a named parent (`tracker.parents`, by kind), never top level. Found work gets its own ticket and never joins the goal unless the ask cannot work without it. A tracker write is made through `tracker.handoff`, never by a hand that ignores it.
+**The tracker**, for a repo whose settings name one (`tracker` in `.claude/loopkit.json`, written by `adopt`). A goal tracks one parent issue, the master plan's `Issue:` line, with its title, as `Issue: ABC-12: <title>` (`check-goal.py` fails a master plan without it). Issues the run files are sub-issues of a named parent (`tracker.parents`, by kind), never top level. Found work follows Effort follows the ask. A tracker write is made through `tracker.handoff`, never by a hand that ignores it.
 
 Read [`references/tracking.md`](references/tracking.md) when setting up the page, rebuilding it, or filing issues: how to republish it, what it shows, the evidence report, and the tracker's labels and maintenance rules.
 
-**Models.** The orchestrator and each step's subagent run on the models the
-master plan names, chosen by [`models.md`](models.md): Opus 5.5 or Fable 5.2 to
-orchestrate; haiku, sonnet or opus per step; reviewers on at least the
-implementer's model. Subagents that write code (implement, fix, port, write
+**Models.** The goal session (L3) runs on Sonnet (`--model sonnet`). Its master
+plan names, as chosen by [`models.md`](models.md): `Orchestrator:` Opus 5.5 or
+Fable 5.2, the model for its design decisions; haiku, sonnet or opus per step;
+reviewers on at least the implementer's model. Subagents that write code (implement, fix, port, write
 tests) run on sonnet, or haiku for mechanical work; opus or fable is for
-orchestration, the design written before a build, the diagnosis of a failed
-gate, and reviews. The orchestrator session writes no code itself, review fixes
+design decisions (the design before a build, a failed gate's diagnosis) and
+R2 review. The orchestrator session writes no code itself, review fixes
 included. A build step that fails twice goes back to its design (written on
 opus), then is rebuilt on sonnet, never up to opus; `check-goal.py` fails a plan
 step on opus or fable unless its title (its words before the first colon or
@@ -223,7 +222,7 @@ only when the one before it passed; a failure goes back to the step that
 owns it, never forward. Steps 6 to 8 are the exception: they start together on
 one head, and their findings come back as one fix batch to step 2. A second
 finding of one class (the same kind of fault the batch before it fixed) changes
-the check that missed it, a table test, not only the code. One review and one fix round; an open bug or security finding is always fixed and that fix checked, however many rounds (only wording or evidence-format rounds go). The orchestrator never skips, reorders or merges
+the check that missed it, a table test, not only the code. Review follows the run rules above. The orchestrator never skips, reorders or merges
 two steps, and never takes a subagent's word for a step it can rerun.
 
 | # | Step | Who | Passes when |
@@ -321,10 +320,7 @@ and the window. Which sources exist is the repo's business: CI runs, a deploy
 API, logs, a metrics query, `curl` against a host, a test count. `adopt`
 records them in `CLAUDE.md` or the constitution; read them there.
 
-Time each gate as well: the full local test run stays in the loop within its
-loopkit budget (default 5 min; over budget gets a defect ticket, fixed by
-faster tests, never dropped or left to CI), once per push (fix rounds run
-only failing files). A check that flips on the same code is broken: fix it, or file it and
+Time each gate as well (Effort follows the ask keeps the full local test run in the loop within `test_budget`). A check that flips on the same code is broken: fix it, or file it and
 link the ticket in the evidence (the constitution's rule that verification passes or fails); it is never counted green.
 
 A gate with no baseline cannot fail, so the run can declare it met without
@@ -359,9 +355,7 @@ case tests, a number, a script), and put what the others share first. Steps
 and gates are the verification at each level; the plan branch, its PR and
 `goal.md` are the synthesis, each rerunning what is below it. The run
 dispatches a step once what it needs is merged, not in list order. A goal too
-big for one orchestrator's context gives a plan a lead, written in Models: it
-runs that plan's steps by the sequence and reports; the orchestrator still
-writes the progress file, asks the owner and reruns the lead's verification.
+big for one L3 is split into separate goals (at most three Claude layers, L1 to L3; no fourth-layer lead).
 
 **Sending work back.** The run is not only forward: verification sends a
 piece back to building, building sends a plan back to planning, planning sends
@@ -389,7 +383,7 @@ Every time in it is stamped by `scripts/progress.py`, never typed.
 - **Now:** one line, `progress.py <slug> now "<text>"`, rewritten at each
   state change; `log` moves its time too.
 - **Approved by:** the owner's words on the master plan, when they give
-  them, `progress.py <slug> approve "<words>"`; the run does not wait for it.
+  them, `progress.py <slug> approve "<words>"`; only a scope change, outward spec or R2 waits for it.
 - **Waiting on the owner:** every human step hit and open question, most
   blocking first, each with what it unblocks and the run's recommendation.
 - **In flight:** each dispatched subagent and each step unsafe to run twice,
@@ -451,32 +445,4 @@ By hand:
 
 ## Common mistakes
 
-| Mistake | What happens |
-| --- | --- |
-| A subagent waited on, not watched | It stalls without saying so for an hour, and no message wakes it. |
-| `check-goal.py` run only when a task merges | The live view lags, the progress file outgrows a resume and evidence goes missing for hours of loop or landing, unseen. |
-| The facts go into the goal | `/goal` refuses it, or the rules get cut to make room. |
-| Status goes into the goal or the master plan | The goal drifts from the run, and a resume cannot tell facts from state. |
-| The progress file is updated only at the end | After compaction the run redoes merged work, or merges twice. |
-| The gate is "tests green" | Tests pass while nothing the user sees changes; the goal reads as met. |
-| An open decision is left open | The run stops at it, or guesses. |
-| A cause is written without being measured | The run fixes the wrong thing with authority. |
-| A permission is not granted at intake | The run stops on a step it could have taken. |
-| A walk that edits data to pass | The flow works for the tester, not for the person. |
-| The owner's view left to the owner | They catch what the run should have, and relay it back. |
-| A use case proven by its tests alone | Everything is green and nobody has seen it work; the owner asks for a screenshot or a console run. |
-| A long `/goal` typed into a running session | It lands as pasted text, never arms, and the session idles; start it as the first argument and read for "Goal set". |
-| A grant written as a process ("through the merge train") | The run refuses the merge the owner meant; write the grant in the owner's words with its command. |
-| A refused step handed to another session | It runs without the owner's word, or bounces between sessions; it goes to the owner as a command. |
-| No tracking page, or one republished only now and then | The owner asks where the run is and whether evidence was taken, and reads markdown on a branch to find out. |
-| A grant written without the owner's words | The run takes a step the owner never allowed, and does not stop to ask. |
-| A human step is not listed | The run waits on it forever, or works around it. |
-| A failing check is answered in words (a caption, "a false alarm", "passes alone") | The fault ships under a description of it; retake, fix, or file it. |
-| One PR for the whole goal | Review cannot keep up, and one bad plan holds back every good one. |
-| A set or a plan PR with no reason | The default was landing 1; without a reason nobody can tell a real constraint from convenience. |
-| A step ticked at merge, before it is live and its signal read | It is called done on a deploy nobody checked. |
-| Implementers share a checkout | Their edits and test runs collide; one worktree each. |
-| The implementer reviews its own change | It reads the diff for what it meant; the blind spot passes. |
-| A time is typed or reckoned | It lands ahead of the clock and the owner stops trusting every ETA. |
-| A kit fix is committed on the feature branch | It ships hidden in the feature's PR, and no other run or repo gets it; ship it off main. |
-| A Self-review line does not say who reviewed | Nobody can tell the implementer from a fresh context; name the model and the context. |
+Read [`references/mistakes.md`](references/mistakes.md) before handing a goal over.

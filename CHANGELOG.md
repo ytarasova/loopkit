@@ -2,6 +2,54 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.88
+
+`agy-run`'s fixed preamble now tells subagents to run whole-repo checks through `heavy <worktree> <command>` and checks on named files directly without `heavy`.
+
+| Change | Where |
+| --- | --- |
+| Update `PREAMBLE_HEAVY` and its tests to specify running whole-repo checks (the full lint, type check or test tier) as `heavy <worktree> <command>`, never bare, and running checks on named files directly without `heavy`. | `skills/agy/scripts/agy-run`, `tests/test_agy_run.py` |
+| Update the fixed-preamble description in the agy skill doc to use the exact updated heavy-checks wording. | `skills/agy/SKILL.md` |
+
+Upgrading: nothing to change.
+
+## 0.14.87
+
+New `a2a_daemon` localhost A2A server shell with caller checks, per-backend queues, and append-only audit logging.
+
+| Change | Where |
+| --- | --- |
+| Add `a2a_daemon/server.py` (official `a2a-sdk==1.4.1` on `127.0.0.1:7401` with `proxy_headers=False`, outermost Origin/Host/Bearer-token/64 KiB middleware, strict task metadata and text-only/8000-char brief checks, `allow.txt` and recursive `.env` guards, `ANTHROPIC_API_KEY` and opus checks, 2-`claude`/4-`agy` queues with 10-minute timeout, `0600` output and `audit.jsonl` logging, and stub backend), pinned `a2a_daemon/requirements.txt`, live-server tests under `tests/a2a/`, and the `a2a-tests` CI job. | `a2a_daemon/server.py`, `a2a_daemon/requirements.txt`, `tests/a2a/test_server.py`, `.github/workflows/ci.yml` |
+
+Upgrading: nothing to change.
+
+## 0.14.86
+
+Roles and models, as text in the skills: at most three Claude layers (L1 on Opus, L2 and L3 on Sonnet), every session started on an explicit model, and relays that send blockers, decisions and rulings at once and the rest in digests.
+
+| Change | Where |
+| --- | --- |
+| Layers, intake and goal creation by L1 and one fresh Opus subagent, the owner approving only scope changes, outward specs and R2, Opus only for intake, goal drafting, design decisions and R2 review. | `skills/supervise`, `skills/orchestrate`, `skills/intent`, `skills/write-goal` |
+| Sessions start with an explicit `--model`; the supervisor's roll call switches an L2 or L3 session found on Opus; the brief names the session's model. | `skills/supervise`, `skills/orchestrate`, `skills/write-goal/templates/brief.md` |
+| Workers follow `.claude/loopkit.json` `"subagents"` (`"claude"` default, or `"agy"` with `subagent_models.build` / `--risk` and Claude Code Sonnet on 429); an R2 review runs on Opus, not agy. | `skills/agy`, `skills/supervise`, `skills/orchestrate`, `skills/write-goal/templates/brief.md` |
+| No serial waits: independent work runs at once, ready drafts are readied, waits name what they wait on. | `skills/supervise`, `skills/orchestrate`, `skills/write-goal/templates/brief.md` |
+| Workers stop their background servers by pid; the L3 starts long-lived stacks; a worker idle 10 minutes is stopped. | `skills/supervise`, `skills/orchestrate`, `skills/write-goal/templates/brief.md` |
+| The write-goal Common mistakes table moves to `references/mistakes.md`, to keep SKILL.md under 500 lines. | `skills/write-goal` |
+
+Upgrading: nothing to change.
+
+## 0.14.85
+
+`agy-run` prepends a fixed rules preamble to every brief, and the agy, orchestrator and goal-brief docs require launching `agy` through `agy-run`.
+
+| Change | Where |
+| --- | --- |
+| Prepend a short fixed rules preamble to every brief passed to `agy` (use `heavy <worktree> <command>` when `heavy` is on `PATH`, stop every background server started by pid before finishing, read no `.env` file or credential), with tests covering `heavy` present and absent on `PATH`. | `skills/agy/scripts/agy-run`, `tests/test_agy_run.py` |
+| State in the agy and orchestrator skills and the goal brief template to always start `agy` through `agy-run`, never a direct `agy` call. | `skills/agy/SKILL.md`, `skills/orchestrate/SKILL.md`, `skills/write-goal/templates/brief.md` |
+| Set `"subagents": "agy"` in loopkit's own `.claude/loopkit.json` (keeping the kit's public default `"claude"` in `config.py`). | `.claude/loopkit.json` |
+
+Upgrading: nothing to change.
+
 ## 0.14.84
 
 An L3 goal session may run on Sonnet. A master plan headed `Level: L3.` may name `Orchestrator: Sonnet 5.5`; Opus and Fable stay allowed, and other levels are unchanged.
