@@ -150,7 +150,40 @@ def product_engineer_and_max_setting_test() -> None:
         assert cfg2["max_product_engineers"] == 3 and cfg2["max_epics"] == 3
 
 
-TESTS = (new_goal_happy_test, check_goal_happy_test, check_pr_happy_test, product_engineer_and_max_setting_test)
+def check_goal_help_test() -> None:
+    """check-goal.py -h and --help print the docstring and exit 0 before reading settings or goals."""
+    with tempfile.TemporaryDirectory() as tmp:
+        os.makedirs(f"{tmp}/.claude")
+        with open(f"{tmp}/.claude/loopkit.json", "w") as f:
+            f.write("{not json")
+        for flag in ("-h", "--help"):
+            r = run("check-goal.py", flag, cwd=tmp)
+            assert r.returncode == 0, (flag, r.returncode, r.stderr)
+            assert r.stdout == _modules["check-goal.py"].__doc__, (flag, r.stdout[:120])
+            assert r.stderr == "", (flag, r.stderr)
+
+
+def check_pr_help_test() -> None:
+    """check-pr.py -h and --help print the docstring and exit 0 before reading settings."""
+    with tempfile.TemporaryDirectory() as tmp:
+        os.makedirs(f"{tmp}/.claude")
+        with open(f"{tmp}/.claude/loopkit.json", "w") as f:
+            f.write("{not json")
+        for flag in ("-h", "--help"):
+            r = run("check-pr.py", flag, cwd=tmp)
+            assert r.returncode == 0, (flag, r.returncode, r.stderr)
+            assert r.stdout == _modules["check-pr.py"].__doc__, (flag, r.stdout[:120])
+            assert r.stderr == "", (flag, r.stderr)
+
+
+TESTS = (
+    new_goal_happy_test,
+    check_goal_happy_test,
+    check_pr_happy_test,
+    product_engineer_and_max_setting_test,
+    check_goal_help_test,
+    check_pr_help_test,
+)
 
 
 def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
