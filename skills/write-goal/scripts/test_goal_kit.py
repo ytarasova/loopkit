@@ -3202,20 +3202,20 @@ def kit_flow_test() -> None:
                     began = time.process_time(); fn(text); runs.append(time.process_time() - began)
                 return min(runs)
             full, half = best(n), best(n // 2)
-            assert half >= 0.005, f"input too small to time: {half * 1000:.1f} ms"  # below that the ratio is noise
+            assert half >= 0.02, f"input too small to time: {half * 1000:.1f} ms"  # below that the ratio is noise on a shared runner
             return full / half < 3
         secret = __import__("importlib").import_module("check-pr").SECRET
-        for make, n in ((lambda n: "pwd=" * n, 250_000), (lambda n: "a." * n, 500_000), (lambda n: "AKIA" * n + "EXAMPLE", 500_000),
+        for make, n in ((lambda n: "pwd=" * n, 250_000), (lambda n: "a." * n, 500_000), (lambda n: "AKIA" * n + "EXAMPLE", 4_000_000),
                         (lambda n: "a" * n + "://", 1_000_000), (lambda n: "eyJ" * n, 333_333), (lambda n: "token=<" * n, 142_857),
                         (lambda n: " -u a:<" * n, 142_857)):
             # finditer, as check-pr does: every start, not the first match
             assert grows_linearly(lambda text: list(secret.finditer(text)), make, n), f"the scan is slow on {make(2)[:8]}..."
         images = __import__("importlib").import_module("check-pr").images
-        for make, n in ((lambda n: "<img " * n, 100_000), (lambda n: "![" * n, 200_000), (lambda n: "https://" * n, 125_000),
-                        (lambda n: "https://a.png " * n, 70_000)):
+        for make, n in ((lambda n: "<img " * n, 100_000), (lambda n: "![" * n, 200_000), (lambda n: "https://" * n, 1_000_000),
+                        (lambda n: "https://a.png " * n, 560_000)):
             assert grows_linearly(images, make, n), f"the image scan is slow on {make(2)[:6]}..."
         uncommented = __import__("importlib").import_module("check-pr").uncommented
-        for make, n in ((lambda n: "x<!--" * n, 200_000), (lambda n: "<!--\n" * n, 200_000), (lambda n: "`<!--` " * n, 140_000),
+        for make, n in ((lambda n: "x<!--" * n, 1_000_000), (lambda n: "<!--\n" * n, 1_000_000), (lambda n: "`<!--` " * n, 1_400_000),
                         (lambda n: "<!-- x -->" * n, 100_000)):
             assert grows_linearly(uncommented, make, n), f"the comment scan is slow on {make(2)[:6]}..."
         problems = __import__("importlib").import_module("check-pr").problems
