@@ -383,7 +383,7 @@ def _effective_mark(mark: str, sender_card: Mapping[str, Any] | None, sender_pid
     if mark not in ("above", "not_above") or sender_card is None:
         return "unknown"
     spid = sender_card.get("pid")
-    if not (type(spid) is int and spid == sender_pid):
+    if not (type(spid) is int and type(sender_pid) is int and spid == sender_pid):
         return "unknown"
     name, level = sender_card.get("name"), sender_card.get("level")
     if not (isinstance(name, str) and peer.SESSION_NAME_RE.fullmatch(name) and name.strip() != "" and name not in (".", "..")):

@@ -1168,13 +1168,14 @@ class EffectiveMarkTests(unittest.TestCase):
             ("above", self._card("   ", "L0"), 7), ("above", self._card(".", "L0"), 7), ("above", self._card("..", "L0"), 7),
             ("above", self._card("a/b", "L0"), 7), ("above", self._card(None, "L0"), 7),
             ("above", self._card("boss", "L0", pid=8), 7), ("above", self._card("boss", "L0", pid=True), 1),
-            ("above", self._card("boss", "L0", pid="7"), 7), ("above", self._card("boss", "L0", pid=None), None),
+            ("above", self._card("boss", "L0", pid=1), True), ("above", self._card("boss", "L0", pid=7), 7.0),
+            ("above", self._card("boss", "L0", pid="7"), 7),("above", self._card("boss", "L0", pid=None), None),
             ("unknown", self._card("boss", "L0"), 7), ("maybe", self._card("boss", "L0"), 7), ("above", None, 7),
         ):
             self.assertEqual(eff(mark, card, pid), "unknown", (mark, card, pid))  # type: ignore[arg-type]
 
     def test_agree_needs_the_name_only_when_the_effective_mark_is_known(self) -> None:
-        def fields(claim: object, mark: str, card: dict[str, object] | None, pid: int = 7) -> dict[str, object]:
+        def fields(claim: object, mark: str, card: dict[str, object] | None, pid: object = 7) -> dict[str, object]:
             return registry._hive_audit_fields({"hive": claim, "sender_pid": pid}, mark, card)
 
         boss = self._card("boss", "L0")
@@ -1188,6 +1189,10 @@ class EffectiveMarkTests(unittest.TestCase):
             self.assertEqual((got["daemon_mark"], got["agree"]), ("unknown", False), card)
         got = fields({"mark": "unknown", "sender": "boss"}, "unknown", boss)
         self.assertEqual((got["daemon_mark"], got["agree"]), ("unknown", False))
+        # the asked pid, not the card's own, decides: a different pid and a bool pid are both unknown
+        for card, pid in ((self._card("boss", "L0", pid=8), 7), (self._card("boss", "L0", pid=1), True)):
+            got = fields({"mark": "above", "sender": "boss"}, "above", card, pid=pid)
+            self.assertEqual((got["daemon_mark"], got["agree"]), ("unknown", False), (card, pid))
 
 
 if __name__ == "__main__":

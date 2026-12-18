@@ -1443,22 +1443,40 @@ class PeerClientTests(unittest.TestCase):
             st = real_fstat(fd)
             return SimpleNamespace(st_mode=st.st_mode, st_uid=st.st_uid, st_size=len(first) if stat.S_ISREG(st.st_mode) else st.st_size)
 
-        with mock.patch.dict(os.environ, {"LOOPKIT_A2A_HOME": self.home}), mock.patch.object(os, "fstat", small), mock.patch("sys.stdout") as out:
-            self.assertEqual(mod.main(["shadow-report"]), 0)
-        self.assertIn("compared=1 agree=1 mismatch=0 consecutive=1", "".join(c.args[0] for c in out.write.call_args_list))
+        real_read = os.read
 
-    def test_shadow_report_a_shrunk_log_reports_what_was_read(self) -> None:
+        def short_read(fd: int, n: int) -> bytes:  # several reads, so a request that ignores what was already read over-reads
+            return real_read(fd, min(n, len(first) - 10))
+
+        with mock.patch.dict(os.environ, {"LOOPKIT_A2A_HOME": self.home}), mock.patch.object(os, "fstat", small), mock.patch.object(os, "read", short_read), mock.patch("sys.stdout") as out:
+            self.assertEqual(mod.main(["shadow-report"]), 0)
+        self.assertIn("compared=1 agree=1 mismatch=0 consecutive=1 stamped=1 invalid=0 bad=0 ", "".join(c.args[0] for c in out.write.call_args_list))
+
+    def test_shadow_report_a_log_that_changes_while_it_reads_fails_closed(self) -> None:
         self._audit([self._v(True, "a"), self._v(True, "b")])
         mod = _load_a2a_module()
         real_fstat = os.fstat
 
-        def big(fd: int) -> Any:  # the log "shrank" after the size was taken
-            st = real_fstat(fd)
-            return SimpleNamespace(st_mode=st.st_mode, st_uid=st.st_uid, st_size=st.st_size * 3 if stat.S_ISREG(st.st_mode) else st.st_size)
+        def run(factor: int) -> tuple[int, str, str]:
+            def big(fd: int) -> Any:  # the log "shrank" after the size was taken
+                st = real_fstat(fd)
+                return SimpleNamespace(st_mode=st.st_mode, st_uid=st.st_uid, st_size=st.st_size * factor if stat.S_ISREG(st.st_mode) else st.st_size)
 
-        with mock.patch.dict(os.environ, {"LOOPKIT_A2A_HOME": self.home}), mock.patch.object(os, "fstat", big), mock.patch("sys.stdout") as out:
-            self.assertEqual(mod.main(["shadow-report"]), 0)
-        self.assertIn("compared=2 agree=2", "".join(c.args[0] for c in out.write.call_args_list))
+            with mock.patch.dict(os.environ, {"LOOPKIT_A2A_HOME": self.home}), mock.patch.object(os, "fstat", big):
+                with mock.patch("sys.stdout") as out, mock.patch("sys.stderr") as err:
+                    code = mod.main(["shadow-report"])
+            return code, "".join(c.args[0] for c in out.write.call_args_list), "".join(c.args[0] for c in err.write.call_args_list)
+
+        code, stdout, stderr = run(3)  # early EOF
+        self.assertEqual(code, 1)
+        self.assertEqual(stdout, "")
+        self.assertIn("error: audit file changed while reading", stderr)
+        # a log over the window that shrank below the start of the window: the seek lands past the end
+        with open(os.path.join(self.home, "audit.jsonl"), "wb") as fh:
+            fh.write(b"x\n")
+        code, stdout, stderr = run(3 << 20)
+        self.assertEqual((code, stdout), (1, ""))
+        self.assertIn("error: audit file changed while reading", stderr)
 
     def test_shadow_report_a_log_of_exactly_the_window_is_not_truncated(self) -> None:
         tail = 4 << 20
@@ -1472,9 +1490,11 @@ class PeerClientTests(unittest.TestCase):
             self.assertIn(f"bad=1 truncated={truncated} ", self._report())
 
     def test_shadow_report_unreadable_lines_are_bad_not_compared(self) -> None:
+        # json.loads(bytes) would accept a raw surrogate (surrogatepass); a strict utf-8 decode must not
+        surrogate = b'{"time":"s","event":"verify","outcome":"ok","agree":true,"daemon_mark":"above","x":"\xed\xa0\x80"}\n'
         nan = b'{"time":"n","event":"verify","outcome":"ok","agree":true,"daemon_mark":"above","x":NaN}\n'
-        self._audit([self._v(True, "a")], raw_tail=b"\xff\xfe not utf-8\n" + nan + b"[" * 500_000 + b"\n")  # deep enough for a RecursionError
-        self.assertEqual(self._report(), "compared=1 agree=1 mismatch=0 consecutive=1 stamped=1 invalid=0 bad=3 truncated=0 last_mismatch=none spoof_refused=0")
+        self._audit([self._v(True, "a")], raw_tail=b"\xc3\x28 not utf-8\n" + surrogate + nan + b"[" * 500_000 + b"\n")  # deep enough for a RecursionError
+        self.assertEqual(self._report(), "compared=1 agree=1 mismatch=0 consecutive=1 stamped=1 invalid=0 bad=4 truncated=0 last_mismatch=none spoof_refused=0")
 
     def test_shadow_report_a_broken_claim_counts_only_on_an_ok_line(self) -> None:
         self._audit([{"event": "verify", "outcome": "refused", "hive": "invalid"}, {"event": "verify", "hive": "invalid"}])

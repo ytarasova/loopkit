@@ -1051,7 +1051,9 @@ def _cmd_shadow_report(args: argparse.Namespace) -> int:
             os.lseek(fd, begin, os.SEEK_SET)
             data = b""
             while len(data) < size - begin and (chunk := os.read(fd, min(1 << 20, size - begin - len(data)))):
-                data += chunk  # a shorter read (the file shrank meanwhile) is fine: the report covers what was read
+                data += chunk
+            if len(data) != size - begin:  # early EOF or a seek past the end: the log shrank (the daemon only appends)
+                raise ClientError("audit file changed while reading")
         finally:
             os.close(fd)
     except OSError as exc:
