@@ -2753,7 +2753,7 @@ def subagents_setting_test() -> None:
     cfg = importlib.import_module("config")
     assert "builder" not in cfg.DEFAULTS
     assert cfg.DEFAULTS["subagents"] == "claude"
-    assert cfg.DEFAULTS["subagent_command"] == "agy --dangerously-skip-permissions -p"
+    assert cfg.DEFAULTS["subagent_command"] == "agy --dangerously-skip-permissions"
     assert cfg.DEFAULTS["subagent_models"] == {"build": "", "review": ""}
     assert cfg.DEFAULTS["subagent_models_allowed"] == []
     assert cfg.DEFAULTS["review_model_differs"] is False
@@ -2772,23 +2772,23 @@ def subagents_setting_test() -> None:
             )
 
         valid_cases = (
-            ({}, {"subagents": "claude", "subagent_command": "agy --dangerously-skip-permissions -p",
+            ({}, {"subagents": "claude", "subagent_command": "agy --dangerously-skip-permissions",
                   "subagent_models": {"build": "", "review": ""}, "subagent_models_allowed": [], "review_model_differs": False}),
-            ({"subagents": "claude"}, {"subagents": "claude", "subagent_command": "agy --dangerously-skip-permissions -p",
+            ({"subagents": "claude"}, {"subagents": "claude", "subagent_command": "agy --dangerously-skip-permissions",
                                        "subagent_models": {"build": "", "review": ""}, "subagent_models_allowed": [], "review_model_differs": False}),
             ({"subagents": "claude", "subagent_models_allowed": ["neon"], "review_model_differs": True},
-             {"subagents": "claude", "subagent_command": "agy --dangerously-skip-permissions -p",
+             {"subagents": "claude", "subagent_command": "agy --dangerously-skip-permissions",
               "subagent_models": {"build": "", "review": ""}, "subagent_models_allowed": ["neon"], "review_model_differs": True}),
             ({"subagents": "agy", "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-xhigh"}},
-             {"subagents": "agy", "subagent_command": "agy --dangerously-skip-permissions -p",
+             {"subagents": "agy", "subagent_command": "agy --dangerously-skip-permissions",
               "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-xhigh"}, "subagent_models_allowed": [], "review_model_differs": False}),
             ({"subagents": "agy", "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-high"}},
-             {"subagents": "agy", "subagent_command": "agy --dangerously-skip-permissions -p",
+             {"subagents": "agy", "subagent_command": "agy --dangerously-skip-permissions",
               "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-high"}, "subagent_models_allowed": [], "review_model_differs": False}),
-            ({"subagents": "agy", "subagent_command": "agy --mode auto -p",
+            ({"subagents": "agy", "subagent_command": "agy --mode auto",
               "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-xhigh"},
               "subagent_models_allowed": ["^claude-", "neon-(high|xhigh)$"], "review_model_differs": True},
-             {"subagents": "agy", "subagent_command": "agy --mode auto -p",
+             {"subagents": "agy", "subagent_command": "agy --mode auto",
               "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-xhigh"},
               "subagent_models_allowed": ["^claude-", "neon-(high|xhigh)$"], "review_model_differs": True}),
         )
@@ -2815,6 +2815,19 @@ def subagents_setting_test() -> None:
             ({"subagent_command": None}, ("subagent_command",)),
             ({"subagent_command": 42}, ("subagent_command",)),
             ({"subagent_command": ["agy", "-p"]}, ("subagent_command",)),
+            ({"subagent_command": "agy --dangerously-skip-permissions -p"},
+             ("subagent_command", "the kit adds --model <id> -p itself")),
+            ({"subagent_command": "agy --dangerously-skip-permissions --print"},
+             ("subagent_command", "the kit adds --model <id> -p itself")),
+            ({"subagent_command": "agy -p --dangerously-skip-permissions"},
+             ("subagent_command", "the kit adds --model <id> -p itself")),
+            ({"subagent_command": "agy --dangerously-skip-permissions --model gemini-4-neon-high"},
+             ("subagent_command", "the kit adds --model <id> -p itself")),
+            ({"subagent_command": "agy --model=gemini-4-neon-high"},
+             ("subagent_command", "the kit adds --model <id> -p itself")),
+            ({"subagents": "agy", "subagent_command": "agy --mode auto -p",
+              "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-xhigh"}},
+             ("subagent_command", "the kit adds --model <id> -p itself")),
             # subagent_models shape and agy non-empty requirement.
             ({"subagent_models": "gemini-4-neon-high"}, ("subagent_models",)),
             ({"subagent_models": ["m1", "m2"]}, ("subagent_models",)),
@@ -2847,6 +2860,55 @@ def subagents_setting_test() -> None:
         for bad, needles in refusal_cases:
             r = load(bad)
             assert r.returncode == 1 and "Traceback" not in r.stderr and all(n in r.stderr for n in needles), (bad, needles, r.stderr)
+
+
+def subagent_start_test() -> None:
+    """config.subagent_start returns `<subagent_command> --model <id> -p` for valid kind and risk, else ValueError."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    cfg = importlib.import_module("config")
+    plain = {
+        "subagents": "agy",
+        "subagent_command": "agy --dangerously-skip-permissions",
+        "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-xhigh"},
+    }
+    custom = {
+        "subagents": "agy",
+        "subagent_command": "agy --mode auto",
+        "subagent_models": {"build": "gemini-4-hydrogen-high", "review": "gemini-4-neon-xhigh"},
+    }
+    start_cases = (
+        (plain, "build", "R0", "agy --dangerously-skip-permissions --model gemini-4-neon-high -p"),
+        (plain, "build", "R1", "agy --dangerously-skip-permissions --model gemini-4-neon-high -p"),
+        (plain, "build", "R2", "agy --dangerously-skip-permissions --model gemini-4-neon-high -p"),
+        (plain, "review", "R0", "agy --dangerously-skip-permissions --model gemini-4-neon-xhigh -p"),
+        (plain, "review", "R1", "agy --dangerously-skip-permissions --model gemini-4-neon-xhigh -p"),
+        (plain, "review", "R2", "agy --dangerously-skip-permissions --model gemini-4-neon-xhigh -p"),
+        (custom, "build", "R1", "agy --mode auto --model gemini-4-hydrogen-high -p"),
+        (custom, "review", "R2", "agy --mode auto --model gemini-4-neon-xhigh -p"),
+    )
+    for conf, kind, risk, want in start_cases:
+        assert cfg.subagent_start(conf, kind, risk) == want, (conf, kind, risk)
+
+    bad_cases = (
+        ({**plain, "subagents": "claude"}, "build", "R0"),
+        ({**plain, "subagents": "codex"}, "review", "R2"),
+        ({"subagent_command": "agy", "subagent_models": plain["subagent_models"]}, "build", "R0"),
+        (plain, "design", "R0"),
+        (plain, "diagnose", "R1"),
+        (plain, "", "R0"),
+        (plain, "R0", "build"),
+        (plain, "build", "R3"),
+        (plain, "build", "r0"),
+        (plain, "review", ""),
+        (plain, "review", "high"),
+    )
+    for conf, kind, risk in bad_cases:
+        try:
+            got = cfg.subagent_start(conf, kind, risk)
+        except ValueError:
+            continue
+        raise AssertionError(f"expected ValueError for ({conf!r}, {kind!r}, {risk!r}), got {got!r}")
 
 
 def subagents_model_test() -> None:
@@ -2925,7 +2987,7 @@ def subagents_model_test() -> None:
 
 TESTS = (skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-         template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test, subagents_setting_test, subagents_model_test)
+         template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test, subagents_setting_test, subagent_start_test, subagents_model_test)
 
 
 def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
