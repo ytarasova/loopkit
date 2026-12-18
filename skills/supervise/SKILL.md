@@ -51,11 +51,13 @@ A session without the hive keeps ListAgents, SendMessage and the pane-id lookup 
 
 ## Models
 
-The levels write no code (plans, progress, evidence and pages excepted). Subagents run on agy through `/loopkit:agy`,
-not the `Agent` tool (never fork to build), at the level for their role: `build` (`gemini-pro-orchestrator-neon`,
-default; agy routes Neon for planning and review and Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`,
-every review including the UX review), and `probe` (`gemini-4-hydrogen-low`, read-only lookups and counts); no other
-models are allowed. Every call passes `--model`, never `agy`'s default model; orchestrator and L3 threads stay Claude.
+The levels write no code (plans, progress, evidence and pages excepted). Workers (build, review, probe) run on agy,
+with a fallback to Claude Code Sonnet on 429. Opus only for intake, goal drafting, design and R2 review. Workers go
+through `/loopkit:agy`, not the `Agent` tool (never fork to build), at the level for their role: `build`
+(`gemini-pro-orchestrator-neon`, default; agy routes Neon for planning and review and Hydrogen for edits and tests),
+`review` (`gemini-4-neon-xhigh`, every review but R2's, the UX review included), and `probe` (`gemini-4-hydrogen-low`,
+read-only lookups and counts); agy takes no other model. Every call passes `--model`, never `agy`'s default model;
+orchestrator and L3 threads stay Claude.
 
 ## Intake and goal creation
 

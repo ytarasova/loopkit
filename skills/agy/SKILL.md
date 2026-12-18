@@ -5,9 +5,9 @@ description: Use whenever a session is about to spawn a subagent (builder, revie
 
 # agy subagents
 
-Every subagent (builder, reviewer, probe, diagnosis) runs on `agy` through `/loopkit:agy` and `agy-run`, not the `Agent` tool (never fork to build). Orchestrators (L1, L2) and an L3 goal session's own thread stay Claude. Using `agy` is the standard route and needs no extra word from the owner; the hive rule's exceptions do not cover it.
+Workers (build, review, probe) run on agy, with a fallback to Claude Code Sonnet on 429. Opus only for intake, goal drafting, design and R2 review. Every worker (builder, reviewer, probe, diagnosis) goes through `/loopkit:agy` and `agy-run`, not the `Agent` tool (never fork to build); the Opus goal-drafting, design and R2 review subagents use the `Agent` tool. Orchestrators (L1, L2) and an L3 goal session's own thread stay Claude. Using `agy` is the standard route and needs no extra word from the owner; the hive rule's exceptions do not cover it.
 
-Allowed models are `gemini-pro-orchestrator-neon`, `gemini-4-neon-xhigh`, and `gemini-4-hydrogen-low`; no others. Every call passes `--model` explicitly; never use `agy`'s default model.
+On `agy` the allowed models are `gemini-pro-orchestrator-neon`, `gemini-4-neon-xhigh`, and `gemini-4-hydrogen-low`; no others. Every call passes `--model` explicitly; never use `agy`'s default model.
 
 `agy` always runs with `--dangerously-skip-permissions` (passed by `agy-run`), and Claude sessions run in bypass mode (`claude --dangerously-skip-permissions`, or `"permissions": {"defaultMode": "bypassPermissions"}` in `~/.claude/settings.json`), because a permission prompt in an unattended session leaves it stuck. Bypass mode does not skip Claude Code's own "can't parse this command" check (for example zsh `${=VAR}` expansions), so callers and briefs use plain separate commands.
 
@@ -16,10 +16,10 @@ Allowed models are `gemini-pro-orchestrator-neon`, `gemini-4-neon-xhigh`, and `g
 | Level | Model | Use for |
 | --- | --- | --- |
 | `build` | `gemini-pro-orchestrator-neon` | Builders (default): `agy` routes Neon for planning and review and Hydrogen for edits and tests |
-| `review` | `gemini-4-neon-xhigh` | Every review, the UX review included |
+| `review` | `gemini-4-neon-xhigh` | Every review but R2's, the UX review included |
 | `probe` | `gemini-4-hydrogen-low` | Read-only lookups and counts |
 
-`agy-run` defaults to `build` (`gemini-pro-orchestrator-neon`). Every review, including R2, security and the UX review, runs on `review` (`gemini-4-neon-xhigh`). Read-only lookups and counts use `probe` (`gemini-4-hydrogen-low`).
+`agy-run` defaults to `build` (`gemini-pro-orchestrator-neon`). Every review, security and the UX review included, runs on `review` (`gemini-4-neon-xhigh`); an R2 review runs on Opus. Read-only lookups and counts use `probe` (`gemini-4-hydrogen-low`).
 
 ## Running a subagent
 
@@ -39,7 +39,7 @@ The one-shot `agy -p` call is the route today. If a long `agy` run ever needs st
 
 ## Credentials, production, and quota
 
-Work that needs credentials or touches production stays on a Claude subagent. If an `agy` run fails on quota (`agy usage` shows what is left), rerun that brief at once as a Claude subagent and tell the orchestrator; never wait for the reset.
+Work that needs credentials or touches production stays on a Claude Sonnet subagent. If an `agy` run fails on 429 (quota; `agy usage` shows what is left), rerun that brief at once as a Claude Code Sonnet subagent and tell the orchestrator; never wait for the reset.
 
 ## Brief rules
 

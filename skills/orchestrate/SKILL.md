@@ -105,13 +105,13 @@ done, the worktree is yours to remove (job 6).
    prompts; never start one another way. Every subagent prompt carries the rule: files are read and changed with the
    Read, Edit and Write tools only, never `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files
    (Bash runs programs), and the rule that it reports in its final report and messages no other session. Add the host's rule
-   for heavy checks, if it has one. Subagents run on agy through `/loopkit:agy`, not the `Agent` tool (never fork to
-   build), at the level for their role: `build` (`gemini-pro-orchestrator-neon`, default; agy routes Neon for planning
-   and review and Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`, every review including the UX review),
-   and `probe` (`gemini-4-hydrogen-low`, read-only lookups and counts). Every call passes `--model`, never `agy`'s
-   default model; orchestrator and L3 threads stay Claude. A plan step's `Model:` line names a model from
-   `write-goal/models.md`; a Claude subagent (sonnet to build, opus to review) is only the fallback when agy is out of
-   quota or the work needs credentials or production.
+   for heavy checks, if it has one. Workers (build, review, probe) run on agy, with a fallback to Claude Code Sonnet on
+   429. Opus only for intake, goal drafting, design and R2 review. Workers go through `/loopkit:agy`, not the `Agent`
+   tool (never fork to build), at the level for their role: `build` (`gemini-pro-orchestrator-neon`, default; agy routes
+   Neon for planning and review and Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`, every review but
+   R2's, the UX review included), and `probe` (`gemini-4-hydrogen-low`, read-only lookups and counts). Every call passes
+   `--model`, never `agy`'s default model; orchestrator and L3 threads stay Claude. A plan step's `Model:` line names a
+   model from `write-goal/models.md`; work that needs credentials or production stays on a Claude Sonnet subagent.
    Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to `build` agy
    builder subagents (`gemini-pro-orchestrator-neon`, via `/loopkit:agy`), 3 to 6 at once while chunks wait, never above `max_parallel` (default 5; raise it in
    `.claude/loopkit.json` for 6), within the host's heavy-check lock and memory. Each lane has its own worktree and
@@ -157,7 +157,7 @@ done, the worktree is yours to remove (job 6).
 Each step and PR carries `Risk: R<n> because <reason>` (write-goal, Risk levels and run rules). You may raise a step's
 level, never lower it; the owner sets any depth. After 2 review rounds on a PR the reviewer splits blockers from
 follow-ups: you decide what blocks, and the follow-ups become issues. Hold your L3s to one lock trip per change, no
-stacked PRs, and subagents on agy through `/loopkit:agy` (`build` with `gemini-pro-orchestrator-neon`, `review` with `gemini-4-neon-xhigh` for every review including the UX review, `probe` with `gemini-4-hydrogen-low` for read-only lookups and counts, no other models allowed, always passing `--model`; orchestrator and L3 threads stay Claude).
+stacked PRs, and workers on agy through `/loopkit:agy` (`build` with `gemini-pro-orchestrator-neon`, `review` with `gemini-4-neon-xhigh` for every review but R2's, the UX review included, `probe` with `gemini-4-hydrogen-low` for read-only lookups and counts, agy takes no other model, always passing `--model`; Claude Code Sonnet on 429; orchestrator and L3 threads stay Claude).
 
 ## Never
 
