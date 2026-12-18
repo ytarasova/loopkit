@@ -1453,6 +1453,18 @@ def _wait_pids_dead(pids: list[int], timeout: float = 5.0) -> None:
     assert not remaining, f"processes still alive after cancel: {sorted(remaining)}"
 
 
+def _wait_canceled_audit(home: Path, task_id: str, timeout: float = 10.0) -> None:
+    # The daemon audits "canceled" from the task coroutine after the kill, so poll.
+    deadline = time.monotonic() + timeout
+    while True:
+        audits = [a for a in _read_audit(home) if a["task_id"] == task_id]
+        if any(a["final_state"] == "canceled" for a in audits):
+            return
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"no canceled audit record for task {task_id} within {timeout}s: {audits}")
+        time.sleep(0.02)
+
+
 def test_cancel_sends_session_cancel_and_kills_process_group(fake_agy_env: dict[str, Any]) -> None:
     port = fake_agy_env["port"]
     token = fake_agy_env["token"]
@@ -1495,8 +1507,7 @@ def test_cancel_sends_session_cancel_and_kills_process_group(fake_agy_env: dict[
     _wait_pids_dead([pid, child_pid])
     assert cancel_file.exists() and "cancel_received" in cancel_file.read_text(encoding="utf-8")
 
-    task_audits = [a for a in _read_audit(home) if a["task_id"] == task_id]
-    assert any(a["final_state"] == "canceled" for a in task_audits)
+    _wait_canceled_audit(home, task_id)
 
 
 def test_allow_once_only_never_falls_back_to_allow_always_or_untyped(fake_agy_env: dict[str, Any]) -> None:
@@ -1768,7 +1779,7 @@ def test_cancel_during_startup_kills_process_group_and_cancel_before_launch(tmp_
         assert st_c == 200
         assert resp_c["result"]["status"]["state"] == "TASK_STATE_CANCELED"
         _wait_pids_dead([pids["pid"], pids["child_pid"]])
-        assert any(a["task_id"] == task_id and a["final_state"] == "canceled" for a in _read_audit(home))
+        _wait_canceled_audit(home, task_id)
     finally:
         pause_file.write_text("release\n", encoding="utf-8")
         uv_server.should_exit = True
