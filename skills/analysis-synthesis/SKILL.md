@@ -14,7 +14,7 @@ of thinking, not a form: use as much of it as the work needs.
 ## Analysis: take the whole apart
 
 Start from the ask, in the owner's words, and split it into parts. Split a part
-again until each piece is one worker's job in one context, and has its own
+again until each piece is one product engineer's job in one context, and has its own
 verification.
 The result is a tree: the ask at the root, pieces at the leaves.
 
@@ -24,15 +24,15 @@ finishes, never held for the rest. Epic (days to weeks) -> task (days) -> subtas
 
 **A verification says, on its own, whether a piece is right.** A test, a
 benchmark number, a count, a script's output, a quote matched against its
-source, a page that renders. It is what lets a worker hill-climb alone and
-know when it is done, and what lets many workers run at once without waiting
+source, a page that renders. It is what lets a product engineer hill-climb alone and
+know when it is done, and what lets up to `max_product_engineers` product engineers run at once without waiting
 on each other. A good verification is:
 
-- **quick**, minutes not hours, so a worker can run it after every change;
+- **quick**, minutes not hours, so a product engineer can run it after every change;
 - **run before the work**: one that already passes proves nothing, unless
   the piece must keep it passing (a refactor, a rename);
-- **fixed before the work**: the worker never edits it to pass. Changing it
-  is a decision, made above the worker and written down;
+- **fixed before the work**: the product engineer never edits it to pass. Changing it
+  is a decision, made above the product engineer and written down;
 - **steady**: the same input gives the same answer. One that fails, then
   passes on a rerun, is broken: fix it, or record why it cannot be trusted
   with its runs; never count it green. A warning is its claim, answered with
@@ -52,7 +52,7 @@ order. A tree that is one long chain has no width; look for another seam.
 
 ## The work: run what is ready
 
-Run every piece whose needs are met sequentially inside the epic (or across up to `max_epics` epics, never via subagents). When the approach to a piece is open and its verification reads a number, try a few approaches and keep the best reading; say what the others scored.
+Run every piece whose needs are met sequentially inside the product engineer (or across up to `max_product_engineers` product engineers, never via subagents). When the approach to a piece is open and its verification reads a number, try a few approaches and keep the best reading; say what the others scored.
 
 ## Synthesis: put it back together
 
@@ -81,7 +81,7 @@ the work sends a split back to analysis, analysis sends an ask back to its
 author's words. Work goes back to the level that caused the failure, no
 further. The level above decides, and records one line: what failed, where it
 went, what it invalidated, what changed. Each return changes something: the
-check, the split, the worker, or the reading of the ask. A second return for
+check, the split, the product engineer, or the reading of the ask. A second return for
 the same cause goes one level higher. At the top the piece is parked: the
 rest is delivered, and the piece is listed as not done, with its evidence.
 
@@ -95,7 +95,7 @@ work did, and proves less.
 
 ## Hierarchy: a lead per subtree
 
-When a subtree is too big for one context, give it a lead: an agent that does
+When a subtree is too big for one context, give it a project lead: an agent that does
 analysis and synthesis for that subtree only, and hands back the composed part
 with its verification output. The level above treats that as a claim and reruns
 it. Rules that keep a hierarchy honest:
@@ -106,7 +106,7 @@ it. Rules that keep a hierarchy honest:
   path and hands it up.
 - **Each level checks the level below** before merging up, never deeper and
   never less.
-- **Depth is bounded.** Keep three active levels at most: `chief` (`L0`), `lead`, and sizeable `epic` (no subagents).
+- **Depth is bounded.** Keep three active levels at most: `chief` (`L0`), `project lead` (`lead`), and sizeable `product engineer` (`product-engineer`; no subagents).
 
 ## In every domain
 
@@ -123,8 +123,8 @@ it. Rules that keep a hierarchy honest:
 | Mistake | What happens |
 | --- | --- |
 | Splitting by size, not by seams | Pieces that cannot be checked alone; every join is a surprise. |
-| A piece with no verification | Its worker cannot tell when it is done; it stops early or never. |
-| The worker changes its verification | The check passes and the piece is still wrong. |
+| A piece with no verification | Its product engineer cannot tell when it is done; it stops early or never. |
+| The product engineer changes its verification | The check passes and the piece is still wrong. |
 | A flaky check counted green | The join trusts a result nobody can repeat. |
 | Synthesis by concatenation | Contradictions and gaps between pieces ship. |
 | Trusting a lead's PASS | One level's blind spot becomes everyone's. |

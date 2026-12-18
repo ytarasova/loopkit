@@ -1,6 +1,6 @@
 ---
 name: adopt
-description: Use when setting up loopkit in a repo, or on "adopt loopkit", "set up goals here", "add a constitution", "make write-goal work in this repo", when new-goal.py says to run adopt first, or when the owner changes how their runs work (epic model, max_epics, what is hands-off).
+description: Use when setting up loopkit in a repo, or on "adopt loopkit", "set up goals here", "add a constitution", "make write-goal work in this repo", when new-goal.py says to run adopt first, or when the owner changes how their runs work (product engineer model, max_product_engineers, what is hands-off).
 ---
 
 # Adopt loopkit in a repo
@@ -27,6 +27,8 @@ things:
   "intent_dir": "docs/specs",
   "ends_at": "pr",
   "orchestrator": "Opus 5.5",
+  "max_product_engineers": 2,
+  "code_edit_exempt": [],
   "max_parallel": 5,
   "runner": "make",
   "bypass": ["npx", "npm run", "pytest"],
@@ -43,7 +45,9 @@ things:
 | --- | --- |
 | `owner` | Who the run hands questions and the PR to. |
 | `ends_at` | `pr`: the goal ends at an open PR the owner merges. `production`: it ships and ends on gates read after deploy, and gates need a window. |
-| `orchestrator`, `max_parallel` | The default orchestrator model (the project lead picks Neon, Sonnet or Opus per epic by complexity), and `max_epics` (2 by default, `max_l3` fallback; `max_parallel` stays for legacy templates). |
+| `orchestrator`, `max_parallel` | The default project lead model (`lead_model` alias accepted; the project lead picks Neon, Sonnet or Opus per product engineer by complexity), and legacy `max_parallel` for older templates. |
+| `max_product_engineers` | Concurrent product engineers per project lead (integer `1`..`9`, default `2`; accepts legacy `max_epics` and `max_l3` aliases, new key wins; enforced in `ade`). |
+| `code_edit_exempt` | Levels exempt from `hooks/code_edit_guard.py` (list of `L0`..`L3`, `chief`, `lead`, `product-engineer`; default none / `[]`). Never exempts `.git`. |
 | `runner` | The one entry point for commands (`make`, `rake`, `just`, `./bin/dev`). Empty when the repo has none; then drop the runner sentence from the goal template. |
 | `bypass` | Backticked commands that skip the runner. The checker fails a goal or master plan that uses one. |
 | `goal_rules` | `{"text": "rule"}`: text every goal must keep, for rules a run here cannot do without. |
@@ -64,7 +68,7 @@ things:
 | `tracker` | Only for a repo with an issue tracker: `{"parents": {"<kind>": "<issue id>"}, "week_label": "<the current sprint, or a week label>", "handoff": "<how a tracker write is made>", "maintenance_track": "<the track for the repo's own tooling and process>", "maintenance_parent": "<the parent issue it goes under>"}`. With it, each master plan names the parent issue it tracks (`Issue: <ID> <title>`), and the brief carries the parents by kind (constitution §VII.8). Leave the key out when there is no tracker. |
 | `test_budget` | Time budget for the full local test run (default `5m`); see Fast local tests. |
 
-Changing a model or `max_parallel` is an edit to `.claude/loopkit.json` alone; changing `ends_at` also means refilling
+Changing a model, `max_product_engineers`, `code_edit_exempt` or `max_parallel` is an edit to `.claude/loopkit.json` alone; changing `ends_at` also means refilling
 `.claude/loopkit/goal.md` (step 5), and `.claude/loopkit/goal-production.md` when the repo can ship (`new-goal.py --ends-at production`).
 Paths below are relative to this skill's base directory (`write-goal` is `<base>/../write-goal`); resolve them to absolute paths first.
 
@@ -139,7 +143,7 @@ Keep the full local test run in the loop within `test_budget` (default 5 min); o
    owner can start them, so the repo keeps no ship command or skill of its
    own: a project `/ship` shadows the built-in. Delete one the repo has, after
    moving anything only it knew into that bullet.
-7. **Prove it.** Scaffold a real goal with `new-goal.py --slug adopt-smoke --title "Adopt smoke" --parent <your session>`, confirm it writes three files with no `{{PROJECT:` and the knobs filled in, run `check-goal.py adopt-smoke` (it must fail only on unfilled placeholders and the unfilled `Done means:` line), and delete the three files it wrote. Adopting repos do not run `test_goal_kit.py` (it runs in loopkit's own CI only). What a repo can delete: a vendored copy of the kit's tests, any CI job running `test_goal_kit.py`, and any `fitness` assurance name in `.claude/loopkit.json`.
+7. **Prove it.** Scaffold a real goal with `new-goal.py --slug adopt-smoke --title "Adopt smoke" --parent <your session>`, confirm it writes three files with no `{{PROJECT:` and the knobs filled in, run `check-goal.py adopt-smoke` (it must fail only on unfilled placeholders and the unfilled `Done means:` line), and delete the three files it wrote. Adopting repos never copy or run loopkit tests (`test_goal_kit.py`, any `test_*` under `skills/*/scripts`, or loopkit's `tests/`; `scripts/copy_kit.py` excludes them, and kit tests run in loopkit only). What a repo can delete: `test_goal_kit.py`, any `test_*` under `skills/*/scripts`, any vendored copy of loopkit's `tests/`, any CI job running `test_goal_kit.py`, and any `fitness` assurance name in `.claude/loopkit.json`.
 8. **Check PRs in CI, when the owner wants it.** Ask first: the check fails every PR without the four
    sections, so ask whose PRs it judges (only the owner's account, which agents push as; every human's;
    none yet). Copy loopkit's `.github/workflows/check-pr.yml` into the repo, set its `KIT` line to the
@@ -182,5 +186,5 @@ a run clones evo's plugin there and loads it for its own session only (`optimize
 ## Rolling out a later loopkit change
 
 Each adopted repo keeps its own copy of the kit, so a loopkit change reaches it only when ported. Follow
-[`rollout.md`](rollout.md): land it in loopkit first, then one port per repo in parallel, verified by the orchestrator, landed by
+[`rollout.md`](rollout.md): land it in loopkit first, then one port per repo in parallel, verified by the project lead, landed by
 each repo's own rule, and every live goal run told to pull it.

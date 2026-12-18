@@ -1,4 +1,4 @@
-"""loopkit level: which level (L0-L3, or chief/lead/epic/worker normalised to L0/L2/L3) this session is, for the hooks that act only on a level session.
+"""loopkit level: which level (L0-L3, or chief/lead/product-engineer/epic/worker normalised to L0/L2/L3) this session is, for the hooks that act only on a level session.
 
 level(cwd) is {"level", "session", "parent"} or None (no level). Reads nothing but env, tmux, ade's level files, git and the master plan; writes nothing.
 Order: env, then ade's level file through tmux, then a level file through Orca, then the master plan. A source that gives no level falls to the next (env does not).
@@ -34,9 +34,9 @@ import subprocess  # noqa: E402
 
 GIT_SECONDS = 10  # a hung git must not hang the session; the timeout is no level
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "write-goal", "scripts"))
-# New level words normalise to their L-number so hook callers need no change (chief -> L0, lead -> L2, epic/worker -> L3).
-LEVEL_MAP = {"L0": "L0", "L1": "L1", "L2": "L2", "L3": "L3", "chief": "L0", "lead": "L2", "epic": "L3", "worker": "L3"}
-HEADER = re.compile(r"^Level: (L[0-3]|chief|lead|epic|worker)\. Parent: (.+?)\.?$", re.M)
+# Level words normalise to their L-number so hook callers need no change (chief -> L0, lead -> L2, product-engineer/epic/worker -> L3).
+LEVEL_MAP = {"L0": "L0", "L1": "L1", "L2": "L2", "L3": "L3", "chief": "L0", "lead": "L2", "product-engineer": "L3", "epic": "L3", "worker": "L3"}
+HEADER = re.compile(r"^Level: (L[0-3]|chief|lead|epic|worker|product-engineer)\. Parent: (.+?)\.?$", re.M)
 
 
 def from_plan(cwd, session):
@@ -52,9 +52,15 @@ def from_plan(cwd, session):
         slug = branch.rsplit("/", 1)[-1] if branch.startswith("state/") else session
         if not slug:
             return None
-        with open(config.goal_base(config.load(), slug) + "-master.md", encoding="utf-8") as f:
+        try:
+            cfg = config.load()
+        except (SystemExit, Exception):  # broken or invalid .claude/loopkit.json falls back to default plans_dir
+            cfg = {}
+        if not isinstance(cfg, dict) or not isinstance(cfg.get("plans_dir"), str) or not cfg["plans_dir"].strip():
+            cfg = {"plans_dir": "docs/plans"}
+        with open(config.goal_base(cfg, slug) + "-master.md", encoding="utf-8") as f:
             head = re.split(r"^## ", f.read(), maxsplit=1, flags=re.M)[0]
-    except (SystemExit, OSError, ValueError, subprocess.SubprocessError):  # goal_base and load exit; no plan; no git
+    except (SystemExit, OSError, ValueError, subprocess.SubprocessError):  # goal_base exits; no plan; no git
         return None
     m = HEADER.search(head)
     if not m:

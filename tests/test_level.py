@@ -49,7 +49,7 @@ class Level(unittest.TestCase):
 
     def test_env_levels_and_words(self):
         for token, want in (("L0", "L0"), ("L1", "L1"), ("L2", "L2"), ("L3", "L3"),
-                            ("chief", "L0"), ("lead", "L2"), ("epic", "L3"), ("worker", "L3")):
+                            ("chief", "L0"), ("lead", "L2"), ("product-engineer", "L3"), ("epic", "L3"), ("worker", "L3")):
             self.assertEqual(self.read(LOOPKIT_LEVEL=token, LOOPKIT_SESSION="w")["level"], want, token)
         self.assertIsNone(self.read(LOOPKIT_LEVEL="L3"))
         git("checkout", "-q", "-b", "state/foo", cwd=self.repo)
@@ -59,10 +59,26 @@ class Level(unittest.TestCase):
 
     def test_plan_header_resolution(self):
         git("checkout", "-q", "-b", "state/foo", cwd=self.repo)
-        master(self.repo, "foo", "Level: epic. Parent: lead.")
-        self.assertEqual(self.read(), {"level": "L3", "session": "", "parent": "lead"})
+        for token in ("product-engineer", "epic"):
+            master(self.repo, "foo", f"Level: {token}. Parent: lead.")
+            self.assertEqual(self.read(), {"level": "L3", "session": "", "parent": "lead"}, token)
         master(self.repo, "foo", "Level: L4. Parent: lead.")
         self.assertIsNone(self.read())
+
+    def test_from_plan_words_and_broken_config_fallback(self):
+        git("checkout", "-q", "-b", "state/foo", cwd=self.repo)
+        master(self.repo, "foo", "Level: chief. Parent: none (chief reports to the owner).")
+        self.assertEqual(self.read(), {"level": "L0", "session": "", "parent": ""})
+        for word, want in (("lead", "L2"), ("product-engineer", "L3"), ("epic", "L3"), ("worker", "L3")):
+            master(self.repo, "foo", f"Level: {word}. Parent: lead.")
+            self.assertEqual(self.read(), {"level": want, "session": "", "parent": "lead"}, word)
+
+        os.makedirs(os.path.join(self.repo, ".claude"), exist_ok=True)
+        master(self.repo, "foo", "Level: product-engineer. Parent: lead.")
+        for raw in ("{nope", json.dumps({"max_epics": 99}), "[" * 100_000 + "]" * 100_000):
+            with open(os.path.join(self.repo, ".claude", "loopkit.json"), "w", encoding="utf-8") as f:
+                f.write(raw)
+            self.assertEqual(self.read(), {"level": "L3", "session": "", "parent": "lead"})
 
 
 if __name__ == "__main__":
