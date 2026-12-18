@@ -1,0 +1,32 @@
+.claude-plugin/plugin.json
+  h_49e32adfdccd7c 3
+CHANGELOG.md
+  h_49e32adfdccd7c 5-48
+README.md
+  h_49e32adfdccd7c 510,517-518
+hooks/hive.test.ts
+  h_49e32adfdccd7c 12,92,124-129,314-315,334,365,375,499
+hooks/hive.ts
+  h_49e32adfdccd7c 41-43,46-51,74,168,184-186,200
+skills/orchestrate/hive-rule.md
+  h_49e32adfdccd7c 17
+skills/write-goal/scripts/check-goal.py
+  h_49e32adfdccd7c 365-366,698-700
+skills/write-goal/scripts/check-pr.py
+  h_49e32adfdccd7c 720-722
+skills/write-goal/scripts/config.py
+  h_49e32adfdccd7c 10
+skills/write-goal/scripts/test_goal_kit.py
+  h_49e32adfdccd7c 492-517,540-541
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f9a36b8efa47e0a0ae4b1924c83925fc8e55a06c",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
