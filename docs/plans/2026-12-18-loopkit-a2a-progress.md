@@ -16,7 +16,11 @@ Times in this file come from the clock: `progress.py loopkit-a2a now|log|approve
 
 ## In flight
 
-- Step 2 review: branch `kit-a2a-1b` (built, cfaf20f), `agy-run --level review`, gemini-4-neon-xhigh, 10m.
+- Step 2 scoped re-read (fixes in 82ffa74): branch `kit-a2a-1b`, `agy-run --level review`, gemini-4-neon-xhigh, 10m.
+- Step 3 agy backend: branch `kit-a2a-agy`, its own worktree, gemini-pro-orchestrator-neon, 45m.
+- Step 4 Claude backend: branch `kit-a2a-claude`, its own worktree, gemini-pro-orchestrator-neon, 40m.
+- Step 5 client and skill: branch `kit-a2a-client`, its own worktree, `agy-run --level build`, gemini-pro-orchestrator-neon, 30m.
+- Plan 2 step 1 registry: branch `kit-a2a-registry`, its own worktree, `agy-run --level build`, gemini-pro-orchestrator-neon, 30m.
 
 ## What is left
 
