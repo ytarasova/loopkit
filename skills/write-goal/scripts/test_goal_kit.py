@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(os.path.dirname(HERE), "templates")
@@ -71,8 +72,6 @@ def fill(m: re.Match) -> str:
     if "quoted" in hint:
         return '"filled"'
     if "time budget" in hint:
-        return "1h"
-    if "1h or less" in hint:
         return "1h"
     if "haiku, sonnet, opus or fable" in hint:
         return "sonnet, a specified function"
@@ -3965,7 +3964,7 @@ def effort_test() -> None:
     """Effort rules: a new goal enforces quoted asks and step time budgets (no size cap); an older goal only warns."""
     cg = importlib.import_module("check-goal")
     gated = ".".join(map(str, cg.EFFORT))
-    older = importlib.import_module("config").KIT
+    older = f"0.14.{cg.EFFORT[2] - 1}"
     assert tuple(map(int, older.split("."))) < cg.EFFORT, (older, cg.EFFORT)
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
@@ -3978,6 +3977,7 @@ def effort_test() -> None:
         # New goal passing: straight quotes, curly quotes, Estimate:, bold Budget:, large step (6h) and 24h plan (no size cap).
         assert check(master=kit(gated)).strip() == "ok"
         assert check(master=kit(gated, m.replace(ask, "| A1 | \u201cbuild the feature\u201d | UC1 |"))).strip() == "ok"
+        assert check(master=kit(gated, m.replace(ask, '| A1 | "" "build the feature" | UC1 |'))).strip() == "ok"
         assert check(master=kit(gated, m.replace("Budget: 1h.", "Estimate: 1h."))).strip() == "ok"
         assert check(master=kit(gated, m.replace("Budget: 1h.", "**Budget:** 45m."))).strip() == "ok"
         big = "\n".join(
@@ -3987,9 +3987,21 @@ def effort_test() -> None:
         assert check(master=kit(gated, m.replace(step, big))).strip() == "ok"
 
         # New goal failing each check.
-        for bad_ask in ("| A1 | build the feature | UC1 |", '| A1 | "" | UC1 |'):
+        for bad_ask in (
+            "| A1 | build the feature | UC1 |",
+            '| A1 | "" | UC1 |',
+            '| A1 | """ | UC1 |',
+            '| A1 | "" "" | UC1 |',
+            '| A1 | "" unquoted "" | UC1 |',
+            '| A1 | "   " | UC1 |',
+            "| A1 | \u201c\u201c\u201d | UC1 |",
+        ):
             out = check(master=kit(gated, m.replace(ask, bad_ask)))
             assert "FAIL: A1 does not quote the ask" in out, (bad_ask, out)
+        t0 = time.monotonic()
+        out = check(master=kit(gated, m.replace(ask, f'| A1 | "{"a" * 20000} | UC1 |')))
+        elapsed = time.monotonic() - t0
+        assert "FAIL: A1 does not quote the ask" in out and elapsed < 1.0, (elapsed, out)
         for bad_step in (
             "1. filled Proves UC1. Model: sonnet, a specified function. Risk: R1 because filled. Lands: main.",
             "1. filled Proves UC1. Model: sonnet, a specified function. Budget: 0m. Risk: R1 because filled. Lands: main.",

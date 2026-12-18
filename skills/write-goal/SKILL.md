@@ -354,7 +354,7 @@ a step until one worker can do it in one context and verify it alone (its use
 case tests, a number, a script), and put what the others share first. Steps
 and gates are the verification at each level; the plan branch, its PR and
 `goal.md` are the synthesis, each rerunning what is below it. The run
-dispatches a step once what it needs is merged, not in list order. A goal too
+dispatches a step once what it needs is ready (dependents start on the branch instead of waiting for merge), not in list order. A goal too
 big for one L3 is split into separate goals (at most three Claude layers, L1 to L3; no fourth-layer lead).
 
 **Sending work back.** The run is not only forward: verification sends a

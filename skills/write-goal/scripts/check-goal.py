@@ -133,7 +133,7 @@ def step_risk(master: str, plan: str, step: str) -> re.Match | None:
 
 
 EFFORT = (0, 14, 99)  # set at merge
-QUOTED = re.compile(r'"[^"\n]*\S[^"\n]*"|\u201c[^\u201d\n]*\S[^\u201d\n]*\u201d')
+QUOTED = re.compile(r'"([^"\n]*)"|\u201c([^\u201c\u201d\n]*)\u201d')
 ESTIMATE = re.compile(r"\b(?:Budget|Estimate):[ \t]*(?:(\d+(?:\.\d+)?)[ \t]*h)?(?:[ \t]*(\d+)[ \t]*m)?")
 STEP_MAX, STEP_IDEAL, PLAN_MAX = 4 * 60, 60, 16 * 60  # minutes: legacy size rules before the effort release
 KEEP = 'The owner: "always keep shipping!"'
@@ -363,7 +363,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 fails.append(f"Asks row is not \"| A<n> | <the owner's words> | <UC ids, or dropped by {cfg['owner']} YYYY-MM-DD> |\": {line[:60]}")
                 continue
             ask, words, last = cells[0], "|".join(cells[1:-1]).strip(), cells[-1]
-            if not QUOTED.search(words):
+            if not any((a or b).strip() for a, b in QUOTED.findall(words)):
                 (fails if effort else warns).append(
                     f'{ask} does not quote the ask: put the owner\'s words in quotation marks ("...")'
                 )
