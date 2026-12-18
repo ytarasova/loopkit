@@ -2,6 +2,77 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.73
+
+Messages between sessions carry only merges, blockers, decisions and rulings, each naming the ETA of every open item.
+
+`release.py <n>` refuses a PR the project orchestrator (L2) has labelled `hold`.
+
+| Change | Where |
+| --- | --- |
+| Before anything else (before its first `git fetch`, the checks wait and the merge), `release.py <n>` reads the PR's labels, and reads them again right before `gh pr merge`: `hold` (any case) refuses with `PR #<n> is on hold: ask the L2`; labels it cannot read refuse with `PR #<n>: cannot read its labels, so it may be on hold: ask the L2`. `--dry-run` prints `hold: yes|no|unknown` and goes on; `--post-merge` and the resume of a merged PR never read labels. The L2 sets and clears `hold`; an L3 never removes it. | `scripts/release.py`, `README.md` ("Releasing"), `tests/test_release.py` |
+
+| Change | Where |
+| --- | --- |
+| `ruff check .` runs the bug-finding rules (pyflakes F and syntax errors E9) locally in about 0.2 s and in CI's new `lint` job, ruff pinned to 0.15.20. `ruff.toml` sets the rules and target py310. The seven findings it had (two unused imports, three f-strings with no placeholder, two unused variables) are fixed. | `ruff.toml`, `.github/workflows/ci.yml`, `skills/write-goal/SKILL.md`, `scripts/release.py`, `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/test_goal_kit.py`, `tests/test_heavy.py`, `tests/test_release.py` |
+
+Upgrading: nothing to change. A repo with its own copy of the kit may add `ruff check .` to its checks.
+
+| Change | Where |
+| --- | --- |
+| The ruff line moves into the write-goal checks block, so SKILL.md is back to 500 lines and the skill split test passes on main again. | `skills/write-goal/SKILL.md` |
+| The five scan timing bounds in kit_flow_test go from 3 s to 10 s CPU until a ratio test replaces them. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+Upgrading: nothing to change.
+
+## 0.14.72
+
+| Change | Where |
+| --- | --- |
+| In an L0-L3 session (a session with no level is untouched) the shell guard refuses a Bash command with `no CPU burners: fake slowness in the test; to answer a prompt, use the installer's -y, or printf 'y\n' \|` when a command it runs is `yes`, `stress` or `stress-ng` (or a path ending in one), or when it has a `while true`, `while :` or `until false` loop and no `sleep` word anywhere in the command (a literal text check). `yes \| installer` is refused too. | `hooks/shell_guard.py`, `tests/test_shell_guard.py` |
+
+`heavy` picks its lock per repo, so no session has to remember `HEAVY_LOCK`.
+
+| Change | Where |
+| --- | --- |
+| `lock=<name>` on a `[repo <path>]` header of the default base's checks file (beside `cap=`, either order) gives that repo its own lock: slots, queue, log and checks (so caps) are `<dir of the default base>/<name>.*`. `HEAVY_LOCK` still wins; a name that is not a plain file name is ignored with one stderr line. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+| The heavy guard ignores a trailing `lock=<name>` like `cap=<n>`. | `hooks/heavy_guard.py`, `tests/test_heavy_guard.py` |
+
+`bin/heavy`'s job log line gains two columns before the command, so lock wait can be summed per repo.
+
+| Change | Where |
+| --- | --- |
+| The log line gains the enqueue time (UTC ISO) and the wait in whole seconds before the command. Order: who, start, elapsed, rc, load, cap-kill, enqueue, wait, command; `heavy status`'s "last cap hit" reads the new command column. A job that queued also prints `heavy: acquired HH:MM:SS (waited Ns)` on stderr. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+
+A type check, in the local loop and in CI.
+
+| Change | Where |
+| --- | --- |
+| `uvx pyright@1.1.414` (basic mode, Python 3.10) over the kit's Python, and `tsc --noEmit` (strict) over `hooks/hive.ts` and its test; the engine's own types are `any` stand-ins, so calls into the engine are not checked. A `typecheck` job in CI runs both. | `pyrightconfig.json`, `tsconfig.json`, `.github/typecheck/claude-code.d.ts`, `.github/workflows/ci.yml`, `README.md` |
+| The 109 basic-mode findings are cleared: type-only edits, targeted `# pyright: ignore[rule]` with a reason, and per-file rule switches in tests where a failed match raises and fails the test. | the Python scripts and `tests/` |
+
+Upgrading: nothing to change. A repo with its own copy of the kit may add the same two commands to its CI.
+
+### Upgrading from 0.14.71
+
+The heavy log line has two new fields before the command (enqueue time, wait seconds): a reader that took the command from field 7 now reads field 9.
+
+## 0.14.71
+
+A released section now holds the whole change note: it lost its first lines when a note quoted scriv's own marker, and ran into the next heading.
+
+| Change | Where |
+| --- | --- |
+| `release.py` hides scriv's marker text in a fragment while scriv collects (scriv cut the fragment at it), and leaves one blank line before the next `## ` heading. The `## 0.14.68` and later sections lost lines this way; they are restored from the squashed fragments. | `scripts/release.py`, `CHANGELOG.md`, `tests/test_release.py` |
+
+| Change | Where |
+| --- | --- |
+| A `[repo <path>]` header's `cap=` was lost whenever another header followed it in the checks file, so that repo's checks ran uncapped. The matching header's cap now survives later headers; with several matching headers the last one's cap wins, as before. | `bin/heavy`, `tests/test_heavy.py` |
+
+### Upgrading from 0.14.70
+
+Nothing to change.
+
 ## 0.14.70
 
 | Change | Where |
@@ -28,6 +99,11 @@ Upgrading: nothing to change. A new `tests/test_*.py` file is collected without 
 
 ## 0.14.68
 
+Ready PRs merge back to back and release as one version: a PR no longer edits `CHANGELOG.md`, it adds one fragment file, and `release.py <pr>` no longer needs the head to contain `main`.
+
+| Change | Where |
+| --- | --- |
+| A PR's change note is one file under `changelog.d/` (any unique name). `release.py --post-merge version` collects the fragments with a pinned `scriv` (`uvx scriv==1.8.2 collect`, config in `changelog.d/scriv.ini`) into the new `## 0.14.N` section and deletes them; a `## Unreleased` section still works, and with both everything lands in one section. "Nothing to release" now means no fragment and no `## Unreleased`. The version commit's diff check accepts only the collected section (and the removed fragment files) next to the version lines and gate markers. | `scripts/release.py`, `changelog.d/scriv.ini`, `CHANGELOG.md` (one `<!-- scriv-insert-here -->` marker) |
 | `release.py <pr>` drops the "head must contain origin/main" refusal. It requires GitHub to call the PR `MERGEABLE` (`UNKNOWN` is asked again a few times, bounded) and its checks green on the unchanged head, then squashes pinned to that head. Main's CI on the combined tree, in the release workflow, is the batch check; a red main means reverting the PR at fault. | `scripts/release.py` |
 | The release workflow installs `uv` (`astral-sh/setup-uv`, pinned by sha) for the version step. Its `publish` job, with `statuses: write` for that job only, posts a `release/checks` commit status on the version commit linking the run (the called `ci.yml`'s check runs attach to the squash commit); a failed post fails the job. | `.github/workflows/release.yml` |
 | `changelog.d/*.md` counts as not-code, like `CHANGELOG.md`, so a docs-only PR with a fragment can still claim R0. | `.claude/loopkit.json` |
@@ -37,6 +113,7 @@ Upgrading: nothing to change. A new `tests/test_*.py` file is collected without 
 ### Upgrading from 0.14.67
 
 Write your change note as `changelog.d/<branch>.md` (`uvx scriv==1.8.2 create`, or by hand) instead of under `## Unreleased`. The `release` workflow runs `uvx`; the runner gets it from `setup-uv`. Keep the `<!-- scriv-insert-here -->` line under the title of `CHANGELOG.md`.
+
 ## 0.14.67
 
 A copy of the kit vendored at any depth (for example under a vendor/ folder) runs its copy test.

@@ -2,6 +2,8 @@
 """Tests for bin/heavy. Each test has its own HEAVY_LOCK in a temp folder and HEAVY_POLL=1; jobs are `sleep`, never CPU work.
 HEAVY_BIN names the script under test (default: bin/heavy of this repo), so a mutated copy can be run against the suite.
 Run: python3 tests/test_heavy.py"""
+# A failed match or lookup raises in a test, which fails it: the Optional rules would only add asserts.
+# pyright: reportOptionalMemberAccess=false
 import os
 import re
 import shutil
@@ -473,7 +475,7 @@ class HeavyTest(unittest.TestCase):
         p = self.start("holder", "sleep", "30")
         self.until(lambda: self.settled(p))
         out = self.status()
-        self.assertRegex(out[0], rf"^slot 1: holder \d+ \d{{4}}-\d\d-\d\dT\S+Z sleep 30$")
+        self.assertRegex(out[0], r"^slot 1: holder \d+ \d{4}-\d\d-\d\dT\S+Z sleep 30$")
         self.assertEqual(out[1], "slot 2: free")
 
     def test_mkdir_that_is_not_exclusive_still_gives_one_holder(self):
@@ -683,7 +685,7 @@ class HeavyTest(unittest.TestCase):
         (stub / "ps").write_text('#!/bin/sh\ncase "$*" in *lstart*) exit 0 ;; esac\nexec "$(PATH=/usr/bin:/bin command -v ps)" "$@"\n')
         (stub / "ps").chmod(0o755)
         self.addCleanup(self.kill_leftovers, "sleep 4330")
-        h = self.start("nops", "sleep", "4330", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1", PATH=f"{stub}:{os.environ['PATH']}")
+        self.start("nops", "sleep", "4330", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1", PATH=f"{stub}:{os.environ['PATH']}")
         self.until(lambda: self.owned())
         pid = self.until_pid("sleep 4330")
         time.sleep(4)
@@ -836,6 +838,32 @@ class HeavyTest(unittest.TestCase):
             self.assertEqual(r.returncode, 124, cwd)
             self.stopped(r.stderr, "w", 2, "section", "sleep 30")
 
+    def test_header_cap_survives_a_later_header_of_another_repo(self):
+        app = self.repo()
+        self.checks(f"[repo {app}] cap=2\nmake lint\n[repo {self.repo('other')}]\n")
+        r = self.run_heavy("k", "sleep", "30", cwd=app, HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.stopped(r.stderr, "k", 2, "section", "sleep 30")
+
+    def test_a_later_headers_own_cap_does_not_leak_into_the_matching_section(self):
+        app = self.repo()
+        self.checks(f"[repo {app}] cap=2\n[repo {self.repo('other')}] cap=1000\n")
+        r = self.run_heavy("n", "sleep", "30", cwd=app, HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.stopped(r.stderr, "n", 2, "section", "sleep 30")
+
+    def test_with_two_matching_headers_the_later_ones_cap_wins(self):
+        app = self.repo()
+        self.checks(f"[repo {app}] cap=1000\n[repo {self.repo('other')}] cap=1\n[repo {app}] cap=2\n")
+        r = self.run_heavy("m", "sleep", "30", cwd=app, HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.stopped(r.stderr, "m", 2, "section", "sleep 30")
+
+    def test_unmatched_cwd_gets_no_cap_when_other_headers_have_caps(self):
+        self.checks(f"[repo {self.repo('x')}] cap=1\n[repo {self.repo('y')}] cap=1\n")
+        r = self.run_heavy("u", "sleep", "3", cwd=self.repo("app"), HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 0)
+
     def test_status_shows_the_last_cap_hit(self):
         self.assertFalse([ln for ln in self.status() if "last cap hit" in ln])  # none before a hit
         r = self.run_heavy("capped", "sleep", "30", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
@@ -847,18 +875,82 @@ class HeavyTest(unittest.TestCase):
 
     # --- the per-job log ---
 
-    LOGLINE = r"^(\S+)\t(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\t(\d+)\t(\d+)\t(\d+(?:\.\d+)?)?\t(cap-kill)?\t(.*)$"
+    # who, start, elapsed, rc, load, cap-kill, enqueue, wait, command
+    ISO = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
+    LOGLINE = rf"^(\S+)\t({ISO})\t(\d+)\t(\d+)\t(\d+(?:\.\d+)?)?\t(cap-kill)?\t({ISO})\t(\d+)\t(.*)$"
 
     def test_a_normal_job_writes_one_well_formed_log_line(self):
         r = self.run_heavy("norm", "bash", "-c", "exit 7")
         self.assertEqual(r.returncode, 7)
         lines = self.logs()
         self.assertEqual(len(lines), 1)
-        self.assertEqual(len(lines[0].split("\t")), 7)
+        self.assertEqual(len(lines[0].split("\t")), 9)
         m = re.match(self.LOGLINE, lines[0])
         self.assertIsNotNone(m, lines[0])
-        self.assertEqual((m.group(1), m.group(4), m.group(6), m.group(7)), ("norm", "7", None, "bash -c exit 7"))
+        self.assertEqual((m.group(1), m.group(4), m.group(6), m.group(9)), ("norm", "7", None, "bash -c exit 7"))
         self.assertLess(int(m.group(3)), 60)
+
+    def test_a_job_that_got_a_slot_at_once_logs_wait_0(self):
+        self.assertEqual(self.run_heavy("free", "true", HEAVY_SLOTS="1").returncode, 0)
+        m = re.match(self.LOGLINE, self.logs()[0])
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(8), "0")
+        self.assertLessEqual(m.group(7), m.group(2))  # enqueued no later than it started
+
+    def test_a_job_that_waited_behind_a_held_slot_logs_the_wait(self):
+        self.start("h", "sleep", "2", HEAVY_SLOTS="1", HEAVY_POLL="1")
+        self.until(lambda: self.owned())
+        w = self.start("w", "true", HEAVY_SLOTS="1", HEAVY_POLL="1")
+        self.assertEqual(w.wait(timeout=CEILING), 0)
+        self.until(lambda: len(self.logs()) == 2)
+        m = re.match(self.LOGLINE, [ln for ln in self.logs() if ln.startswith("w\t")][0])
+        self.assertIsNotNone(m)
+        self.assertGreaterEqual(int(m.group(8)), 1)  # held 2 s from before the waiter queued; whole seconds truncate
+        self.assertLess(m.group(7), m.group(2))  # queued strictly before it started
+        said = [ln for ln in w.stderr.read().splitlines() if ln.startswith("heavy: acquired")]
+        self.assertEqual(len(said), 1)
+        self.assertRegex(said[0], r"^heavy: acquired \d\d:\d\d:\d\d \(waited \d+s\)$")
+        self.assertIn(f"(waited {m.group(8)}s)", said[0])  # the same whole-second wait the log holds
+
+    def test_a_job_with_a_free_slot_prints_no_acquired_line(self):
+        self.assertNotIn("acquired", self.run_heavy("free", "true", HEAVY_SLOTS="1").stderr)
+
+    def test_a_reader_that_left_stderr_does_not_kill_a_queued_job_that_got_its_slot(self):
+        self.start("h", "sleep", "2", HEAVY_SLOTS="1", HEAVY_POLL="1")
+        self.until(lambda: self.owned())
+        mark = self.dir / "ran"
+        # head -1 leaves after the "waiting" line; the later "acquired" line then has no reader (SIGPIPE must not end heavy)
+        self.sh(["bash", "-c", 'bash "$0" w touch "$1" 2>&1 | head -1', HEAVY, str(mark)],
+            env=self.env(HEAVY_SLOTS="1", HEAVY_POLL="1"), timeout=30)
+        self.until(lambda: mark.exists(), 15)
+        self.until(lambda: not self.held().exists(), 15)
+        self.until(lambda: len([ln for ln in self.logs() if ln.startswith("w\t")]) == 1, 15)
+
+    def test_a_job_whose_clock_ticks_over_a_second_without_queueing_logs_wait_0(self):
+        fake = self.dir / "bin"
+        fake.mkdir()
+        (fake / "date").write_text(
+            '#!/bin/bash\n'
+            'if [ "$*" = "+%s" ]; then\n'
+            f'  n=$(cat "{self.dir}/n" 2>/dev/null || echo 0); echo $((n + 1)) > "{self.dir}/n"\n'
+            '  /bin/date +%s | { read t; echo $((t + n)); }\n'   # the first reading is true, every later one a second on
+            'else exec /bin/date "$@"; fi\n')
+        (fake / "date").chmod(0o755)
+        r = self.run_heavy("free", "true", HEAVY_SLOTS="1", PATH=f"{fake}:{os.environ['PATH']}")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        m = re.match(self.LOGLINE, self.logs()[0])
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(8), "0")
+
+    def test_status_reads_the_command_of_an_old_seven_field_cap_kill_line(self):
+        iso = "2026-01-02T03:04:05Z"
+        old = f"oldwho\t{iso}\t5\t124\t0.5\tcap-kill\tsleep 9\n"
+        new = f"newwho\t{iso}\t6\t124\t0.5\tcap-kill\t{iso}\t0\tsleep 8\n"
+        log = Path(self.lock + ".log")
+        log.write_text(new + old)
+        self.assertIn(f"last cap hit: oldwho {iso} stopped after 5s: sleep 9", self.status(HEAVY_SLOTS="1"))
+        log.write_text(old + new)
+        self.assertIn(f"last cap hit: newwho {iso} stopped after 6s: sleep 8", self.status(HEAVY_SLOTS="1"))
 
     def test_a_cap_kill_writes_one_line_with_cap_kill_and_124(self):
         r = self.run_heavy("kill", "sleep", "30", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
@@ -867,14 +959,14 @@ class HeavyTest(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         m = re.match(self.LOGLINE, lines[0])
         self.assertIsNotNone(m, lines[0])
-        self.assertEqual((m.group(4), m.group(6), m.group(7)), ("124", "cap-kill", "sleep 30"))
+        self.assertEqual((m.group(4), m.group(6), m.group(9)), ("124", "cap-kill", "sleep 30"))
 
     def test_a_command_with_a_tab_or_newline_stays_on_one_log_line(self):
         self.assertEqual(self.run_heavy("tabs", "bash", "-c", "true\t#a\ntrue").returncode, 0)
         lines = self.logs()
         self.assertEqual(len(lines), 1)
-        self.assertEqual(len(lines[0].split("\t")), 7)
-        self.assertEqual(lines[0].split("\t")[6], "bash -c true #a true")
+        self.assertEqual(len(lines[0].split("\t")), 9)
+        self.assertEqual(lines[0].split("\t")[8], "bash -c true #a true")
 
     def test_a_waiter_stopped_in_the_queue_writes_no_log_line(self):
         self.start("h", "sleep", "30", HEAVY_SLOTS="1")
@@ -899,6 +991,131 @@ class HeavyTest(unittest.TestCase):
         self.assertEqual(h.wait(timeout=CEILING), 143)
         self.assertNotIn("HEAVY_MAX_HOLD", h.stderr.read())
         self.until(lambda: not self.alive(pid) and self.timer_sleeps(7655) == [])
+
+    # --- lock=<name> on a [repo] header of the default base's checks file picks that repo's lock ---
+
+    def mapped(self, header_tail="lock=kit-heavy.lock", mapped_checks=None):
+        """A scratch HOME whose default base maps the repo `app`; returns (app, default base, mapped base)."""
+        app = self.repo()
+        state = self.dir / "home" / ".local" / "state"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / "ark-heavy.lock.checks").write_text(f"[repo {app}] {header_tail}\n")
+        if mapped_checks is not None:
+            (state / "kit-heavy.lock.checks").write_text(mapped_checks.format(app=app))
+        return app, state / "ark-heavy.lock", state / "kit-heavy.lock"
+
+    def run_default(self, *args, cwd, **extra):  # no HEAVY_LOCK: the default base lives under the scratch HOME
+        e = self.env(**extra)
+        del e["HEAVY_LOCK"]
+        e.update(extra, HOME=str(self.dir / "home"))
+        return self.sh(["bash", HEAVY, *args], env=e, cwd=cwd)
+
+    def log_of(self, base):
+        p = Path(str(base) + ".log")
+        return p.read_text().splitlines() if p.exists() else []
+
+    def test_mapped_repo_check_runs_in_the_mapped_lock(self):
+        app, default, kit = self.mapped()
+        r = self.run_default("m", "bash", "-c", f"test -f {kit}/owner && test ! -e {default}/owner", cwd=app)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual(len(self.log_of(kit)), 1)
+        self.assertEqual(self.log_of(default), [])
+
+    def test_status_follows_the_mapping_too(self):
+        app, default, kit = self.mapped()
+        self.start("s", "sleep", "30", HEAVY_LOCK=str(kit))  # a holder in the mapped lock
+        self.until(lambda: (kit / "owner").exists() and (kit / "owner").read_text() != "")
+        self.assertIn("slot 1: s ", self.run_default("status", cwd=app).stdout)
+        self.assertIn("slot 1: free", self.run_default("status", cwd=self.repo("other")).stdout)
+
+    def test_heavy_lock_env_beats_the_mapping(self):
+        app, default, kit = self.mapped()
+        self.checks(f"[repo {app}] lock=other.lock\n")  # the env base's own file maps too: a map that ignored HEAVY_LOCK would follow it
+        r = self.run_default("e", "true", cwd=app, HEAVY_LOCK=self.lock)
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(len(self.logs()), 1)
+        self.assertEqual((self.log_of(kit), self.log_of(default), self.log_of(self.dir / "other.lock")), ([], [], []))
+
+    def test_bad_lock_names_fall_back_to_the_default_with_one_line(self):
+        for bad in ("../x", "a/b", ".", "..", ""):
+            app, default, kit = self.mapped(f"lock={bad}")
+            r = self.run_default("b", "true", cwd=app)
+            self.assertEqual(r.returncode, 0, bad)
+            # bash's own job-control noise (a racing setpgid) is not ours: count only heavy's line
+            self.assertEqual(len([ln for ln in r.stderr.splitlines() if ln.startswith("heavy: ignoring lock=")]), 1, (bad, r.stderr))
+            self.assertEqual(len(self.log_of(default)), 1, bad)
+            self.assertFalse((self.dir / "home" / ".local" / "x.log").exists())
+            Path(str(default) + ".log").unlink()
+
+    def test_overlong_and_default_prefixed_names_fall_back_with_the_line(self):
+        # capitals too: on a case-insensitive filesystem ARK-HEAVY.LOCK.queue IS the default lock's own .queue folder
+        for bad in ("a" * 201, "ark-heavy.lock.queue", "ark-heavy.lock.2", "ARK-HEAVY.LOCK.queue", "Kit-Heavy.lock"):
+            app, default, kit = self.mapped(f"lock={bad}")
+            r = self.run_default("n", "true", cwd=app)
+            self.assertEqual(r.returncode, 0, bad)
+            self.assertEqual(len([ln for ln in r.stderr.splitlines() if ln.startswith("heavy: ignoring lock=")]), 1, (bad, r.stderr))
+            self.assertEqual(len(self.log_of(default)), 1, bad)
+            Path(str(default) + ".log").unlink()
+        app, default, kit = self.mapped(f"lock={'a' * 200}")  # 200 is allowed
+        self.assertEqual(self.run_default("n", "true", cwd=app).stderr, "")
+        self.assertEqual(len(self.log_of(default.parent / ("a" * 200))), 1)
+
+    def test_a_bad_name_with_a_gone_stderr_reader_still_runs_the_check(self):
+        app, default, kit = self.mapped("lock=../x")
+        r_fd, w_fd = os.pipe()
+        os.close(r_fd)  # the read end is gone: writing the warning raises SIGPIPE
+        e = self.env()
+        del e["HEAVY_LOCK"]
+        e["HOME"] = str(self.dir / "home")
+        p = subprocess.Popen(["bash", HEAVY, "g", "true"], env=e, cwd=app, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=w_fd, start_new_session=True)
+        os.close(w_fd)
+        try:
+            rc = p.wait(timeout=30)
+        finally:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(self.log_of(default)), 1)
+
+    def test_a_worktree_of_the_repo_uses_its_lock_but_a_sibling_does_not(self):
+        app, default, kit = self.mapped()
+        wt = Path(app + ".worktrees") / "x"
+        wt.mkdir(parents=True)
+        other = Path(app + "-other")
+        other.mkdir()
+        self.assertEqual(self.run_default("w", "true", cwd=wt).stderr, "")
+        self.assertEqual((len(self.log_of(kit)), self.log_of(default)), (1, []))
+        self.assertEqual(self.run_default("o", "true", cwd=other).stderr, "")
+        self.assertEqual((len(self.log_of(kit)), len(self.log_of(default))), (1, 1))
+
+    def test_a_symlinked_cwd_matches_the_repo(self):
+        app, default, kit = self.mapped()
+        link = self.dir / "link"
+        link.symlink_to(app)
+        # PWD names the link, as a shell that cd'd through it would leave it: plain `pwd` would say the link
+        self.assertEqual(self.run_default("l", "true", cwd=link, PWD=str(link)).stderr, "")
+        self.assertEqual((len(self.log_of(kit)), self.log_of(default)), (1, []))
+
+    def test_unmapped_repo_uses_the_default_lock(self):
+        app, default, kit = self.mapped()
+        r = self.run_default("u", "true", cwd=self.repo("other"))
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual((len(self.log_of(default)), self.log_of(kit)), (1, []))
+
+    def test_caps_come_from_the_mapped_locks_checks_file(self):
+        for tail in ("lock=kit-heavy.lock", "lock=kit-heavy.lock cap=1", "cap=1 lock=kit-heavy.lock"):
+            app, default, kit = self.mapped(tail, mapped_checks="[repo {app}] " + tail.replace("lock=kit-heavy.lock", "").strip() + "\n")
+            r = self.run_default("c", "sleep", "3", cwd=app, HEAVY_KILL_GRACE="1")
+            want = 124 if "cap=1" in tail else 0
+            self.assertEqual(r.returncode, want, (tail, r.stderr))
+            if want == 124:
+                self.stopped(r.stderr, "c", 1, "section", "sleep 3")
+        # a cap only in the default base's file does not apply: the mapped base's file is the one read
+        app, default, kit = self.mapped("lock=kit-heavy.lock cap=1", mapped_checks="")
+        self.assertEqual(self.run_default("c", "sleep", "3", cwd=app, HEAVY_KILL_GRACE="1").returncode, 0)
 
     # --- a gone stderr reader (heavy w cmd 2>&1 | head -1) must not kill heavy: the read end is closed right after the start ---
 

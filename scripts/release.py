@@ -58,6 +58,7 @@ TIMEOUT = 300  # seconds any git or gh call gets unless the caller gives its own
 SCRIPTS = "skills/write-goal/scripts"
 MERGEABLE_TRIES = 6  # polls while GitHub still says UNKNOWN
 FRAGMENTS = "changelog.d"
+HIDE = "\u2063"  # invisible separator: keeps scriv's own marker text in a fragment from cutting the section
 EXCLUDE_NEWER = "2026-12-17T00:00:00Z"  # uv ignores any package published after this, so scriv's dependencies cannot move either
 SCRIV = ["uvx", "--exclude-newer", EXCLUDE_NEWER, "scriv==1.8.2"]  # pinned: a release never changes under us
 UNRELEASED = r"^## Unreleased[ \t]*$"
@@ -158,19 +159,27 @@ def set_version(repo, n):
         text = text[:span[0]] + text[span[1]:]
         with open(path, "w") as f:
             f.write(text)
+    for p in glob.glob(os.path.join(repo, FRAGMENTS, "*.md")):  # scriv cuts a fragment at its own marker text: hide it while collecting
+        with open(p) as f:
+            frag = f.read()
+        with open(p, "w") as f:
+            f.write(re.sub(r"scriv-(insert|end)-here", rf"scriv-{HIDE}\1-here", frag))
     ok(repo, *SCRIV, "collect", "--version", v, "--no-add", "--no-edit")  # scriv would read add/edit from git config
     with open(path) as f:
         text = f.read()
     sec = re.search(rf"^## {re.escape(v)}[ \t]*$(.*?)(?=^## |\Z)", text, re.M | re.S)
     if not sec:
         raise Refuse(f"CHANGELOG.md has no `## {v}` section after collecting the fragments")
-    body = re.sub(r"^(### Upgrading from )(?:<prev>|Unreleased)[ \t]*$", rf"\g<1>{prev}", sec.group(1), flags=re.M)
+    body = sec.group(1).replace(HIDE, "")
+    if text[sec.end(1):]:
+        body = body.rstrip("\n") + "\n\n"  # scriv leaves no blank line before the next heading when the file had none
+    body = re.sub(r"^(### Upgrading from )(?:<prev>|Unreleased)[ \t]*$", rf"\g<1>{prev}", body, flags=re.M)
     with open(path, "w") as f:
         f.write(text[:sec.start(1)] + body + text[sec.end(1):])
     for py in sorted(glob.glob(os.path.join(repo, f"{SCRIPTS}/*.py"))):
         with open(py) as f:
             src = f.read()
-        new = re.sub(rf"^(\w+ = )\(0, 14, \d+\)([ \t]+)# set at merge", rf"\g<1>(0, 14, {n})\g<2># since {v}", src, flags=re.M)
+        new = re.sub(r"^(\w+ = )\(0, 14, \d+\)([ \t]+)# set at merge", rf"\g<1>(0, 14, {n})\g<2># since {v}", src, flags=re.M)
         if new != src:
             with open(py, "w") as f:
                 f.write(new)
@@ -399,7 +408,21 @@ def _release(pr, repo, dry, st, full):
         if state != "MERGEABLE":
             raise Refuse(f"PR {pr} is not mergeable (GitHub says {state}): rerun in a minute")
 
-    ok("git", "fetch", "origin")
+    def hold():  # the L2's hold label: "yes", "no", or "unknown" when the labels cannot be read
+        rc, out = r(*gh(S, "pr", "view", str(pr), "--json", "labels"))
+        try:
+            names = [l["name"] for l in json.loads(out)["labels"]] if rc == 0 else None
+        except (ValueError, KeyError, TypeError):
+            return "unknown"
+        return "unknown" if names is None else "yes" if any(n.casefold() == "hold" for n in names) else "no"
+
+    def refuse_if_held():
+        held = hold()
+        if held == "yes":
+            raise Refuse(f"PR #{pr} is on hold: ask the L2")
+        if held == "unknown":
+            raise Refuse(f"PR #{pr}: cannot read its labels, so it may be on hold: ask the L2")
+
     info = view("headRefName,headRefOid,state,baseRefName,isCrossRepository,isDraft")
     merged = info["state"] == "MERGED" and not dry
     if info["state"] != "OPEN" and not merged:
@@ -411,6 +434,12 @@ def _release(pr, repo, dry, st, full):
     if info["isDraft"] and not merged:
         raise Refuse(f"PR {pr} is a draft")
     head = info["headRefOid"]
+    if not merged:  # the hold is read first: before any fetch, wait or write (a merged PR's resume reads no labels)
+        if dry:
+            print(f"hold: {hold()}")
+        else:
+            refuse_if_held()
+    ok("git", "fetch", "origin")
 
     def ancestor(a, b):
         return r("git", "merge-base", "--is-ancestor", a, b)[0] == 0
@@ -440,6 +469,8 @@ def _release(pr, repo, dry, st, full):
             if view("headRefOid")["headRefOid"] != head:
                 raise Refuse(f"PR {pr}'s head changed while its checks ran; run it again")
         mergeable()  # main may have moved under the checks
+        if not dry:
+            refuse_if_held()  # a hold set during the checks wait stops the merge
         if w(*gh(S, "pr", "merge", str(pr), "--squash", "--match-head-commit", head))[0]:
             raise Refuse(f"gh pr merge {pr} failed")
         squash = "<squash-commit>"

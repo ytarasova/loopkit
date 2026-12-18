@@ -5,6 +5,8 @@ tests/fixtures/heavy-checks.txt.
     python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py
 """
 
+# A failed match or lookup raises in a test, which fails it: the Optional rules would only add asserts.
+# pyright: reportOptionalSubscript=false
 import json
 import os
 import shutil
@@ -513,6 +515,14 @@ class Guard(unittest.TestCase):
             self.refused("npm run lint")  # a line without a cap, under a header with one
         finally:
             self.write_checks(self.app_checks())
+
+    def test_lock_token_on_a_header_is_ignored_like_cap(self):  # bin/heavy reads lock=<name>; the guard must still match the section
+        for tail in ("lock=kit-heavy.lock", "lock=kit-heavy.lock cap=600", "cap=600 lock=kit-heavy.lock"):
+            self.write_checks(f"[repo {self.app}] {tail}\nmake pre-queue\n")
+            try:
+                self.refused("make pre-queue")
+            finally:
+                self.write_checks(self.app_checks())
 
     # a lone version or help flag asks a question; it runs nothing heavy
     def test_lone_version_or_help_flag_allowed(self):

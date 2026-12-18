@@ -148,24 +148,39 @@ npm run lint
 make pre-queue  cap=3600
 ```
 
+**Lock per repo.** With `HEAVY_LOCK` unset, `lock=<name>` on a repo's header in the default base's checks file moves that
+repo's checks to `<dir of the default base>/<name>`, with its own slots, queue, log and `.checks` (so its caps). `HEAVY_LOCK` wins; a
+name outside `[a-z0-9._-]{1,200}` (1-200 lowercase letters, digits, `.` `_` `-`; capitals are refused because a case-insensitive filesystem would fold them onto the default's own files), or `.` or `..`, or starting with the default lock's name and a dot (it would collide with
+its `.2`, `.queue`, `.checks` and `.slots` files), is ignored with one stderr line. The first matching header that carries `lock=`
+decides (unlike `cap=`, which is per header), and with two `lock=` tokens the leftmost wins. The guard reads only the default checks
+file (or `HEAVY_LOCK`'s): a mapped repo's command lines must be in the default file for the guard, and in the mapped file for their caps.
+
+```
+[repo ~/Projects/loopkit] lock=kit-heavy.lock
+```
+
 **Time caps.** There is no cap unless one is set, so a machine with no `cap=` anywhere behaves as before. A trailing
 `cap=<seconds>` on a `[repo <path>]` header is that repo's default; on a command line it overrides the header's for
 that command (`cap=0` there means none). `bin/heavy` finds the section the way the guard does, by path: the current
 folder is `<path>`, under `<path>/`, or under `<path>.worktrees/` (realpaths, `~` expanded). It then matches its command
 word by word against the section's lines, the longest match winning; a line ending in ` $` allows only options (words
-starting with `-`) after its words. The cap is the matching line's, else the section's, else none. `HEAVY_MAX_HOLD=<seconds>`
+starting with `-`) after its words. The cap is the matching line's, else the section's, else none. The section's cap is kept past later headers; if several headers match the folder, the last one's cap wins. `HEAVY_MAX_HOLD=<seconds>`
 overrides both for one run, and `HEAVY_MAX_HOLD=0` means none. The cap counts from when the check starts, not from the
 queue. Past it, heavy sends TERM to the check's own process group, KILL after `HEAVY_KILL_GRACE` seconds (default 10), frees the slot,
 exits 124 and prints `heavy: <who> stopped after <elapsed>s (cap <cap>s from <env|line|section>): <command>; slot freed`.
 `heavy status` ends with `last cap hit: <who> <start> stopped after <elapsed>s: <command>` when the log holds a cap kill.
 A SIGKILLed heavy leaves its check uncapped (the timer signals only while its own heavy is alive, so it can never hit a stranger's process): never kill heavy with -9.
 Limits of the bash matcher: plain words only (no quoting), no basename or wrapper reading (`env`, `nice`, `bash -c`), and
-macOS path case is compared as written. The guard ignores `cap=<n>` at the end of a header or a line.
+macOS path case is compared as written. The guard ignores `cap=<n>` and `lock=<name>` at the end of a header or a line.
 
 **The log.** Every job that got a slot appends one line to `<HEAVY_LOCK>.log` when it ends (a waiter stopped in the queue
 writes none): tab-separated `who`, start (UTC ISO, when the check started), elapsed seconds of the check, exit code (124 for a
 cap kill), the 1-minute load at the start (`/proc/loadavg`, or `sysctl vm.loadavg` on macOS; empty when neither answers),
-`cap-kill` or empty, and the command (tabs and newlines turned into spaces). It is one short `printf >>`, and an append
+`cap-kill` or empty, the enqueue time (UTC ISO, when heavy started waiting for a slot), the wait in whole seconds (start
+minus enqueue; `0` when a slot was free at once), and the command (tabs and newlines turned into spaces). So the columns are
+`who start elapsed rc load cap-kill enqueue wait command`; a per-repo sum of waits is one `awk -F'\t' '{w[$1]+=$8} END{for(k in w)print k, w[k]}' <HEAVY_LOCK>.log`.
+A job that had to queue also prints `heavy: acquired HH:MM:SS (waited Ns)` on stderr (local time) when it gets its slot; a job
+that got a slot at once prints nothing. A log line is one short `printf >>`, and an append
 under `PIPE_BUF` (4096 bytes on Linux, 512 on macOS) is atomic, so concurrent heavies do not interleave
 mid-line. The file is created private (mode 600), since it stores commands as given; a failed write prints nothing. There is no log rotation: the file only grows; trim it when you like.
 
@@ -528,6 +543,11 @@ Install nothing extra: update the plugin and reload. Tests: `claude plugin test 
 From this repo, `python3 skills/write-goal/scripts/test_goal_kit.py` checks the
 scripts and `python3 tests/test_heavy.py` the heavy-check lock; CI runs both on Python 3.10 and 3.14 on every PR and push to main, and gitleaks over each PR's commits and each push to main.
 
+Type checks, run before the tests (CI runs both in its `typecheck` job): `uvx pyright@1.1.414` (basic mode, the Python the
+kit ships; `pyrightconfig.json`) and `npx -y -p typescript@7.0.2 tsc --noEmit -p .` (`hooks/hive.ts` and its test, strict,
+`tsconfig.json`; the engine's own types are `any` stand-ins in `.github/typecheck/claude-code.d.ts`, so calls into the
+engine are not checked). A finding that is a false positive gets a targeted `# pyright: ignore[rule]` with the reason.
+
 This repo is public, so a privacy gate (`.github/workflows/privacy.yml`) fails any PR whose diff adds a line
 with a home-directory path, an internal repo or company name, a tracker issue id or a personal handle (the
 patterns are in `.github/privacy/patterns.txt`; only added lines count, and the repo's own name is allowed).
@@ -586,7 +606,7 @@ started on. `--dry-run` does the checks and the version commit locally (on the P
 push, merge and `gh` write instead of running it; `--repo <path>` runs it elsewhere. Every `gh` call names its repo
 (`$GITHUB_REPOSITORY`, else origin's URL) and every git and `gh` call has a timeout. This flow pushes directly to
 `main`: a ruleset must allow the release actor (a bypass), or the script must switch to a version PR. The tests run the
-real `scriv` through `uvx` (so running them locally needs `uv` on PATH, and a network or a warm cache; CI installs it with `setup-uv`): `python3 -m unittest tests/test_release.py`.
+real `scriv` through `uvx` (so running them locally needs `uv` on PATH, and a network or a warm cache; CI installs it with `setup-uv`): `python3 -m unittest tests/test_release.py`. A fragment may quote the changelog's insert or end marker text; release.py hides it during the collect, so the whole fragment lands in the section, followed by one blank line.
 
 **A red main after a version commit.** When `checks` is red on `release: loopkit 0.14.N`, no tag is made and `## 0.14.N`
 sits untagged on `main` (later pushes then refuse with the leftover-heading message). Do not tag it. Recover with a
@@ -601,6 +621,13 @@ revert PR, and the next release reuses N, because N is the highest tag plus one:
 
 If the red was a flaky check rather than a bad change, judge it and tag the untagged commit with
 `python3 scripts/release.py --post-merge publish --sha <the version commit>` instead.
+
+The L2 holds a PR back with a label: `gh pr edit <n> --add-label hold`, and lets it go with `--remove-label hold`. Before
+its first `git fetch`, and again right before the merge, `release.py <n>` reads the PR's labels (with a timeout) and
+refuses on `hold`, in any case (`PR #<n> is on hold: ask the L2`, exit 1), or when the labels cannot be read (`PR #<n>:
+cannot read its labels, so it may be on hold: ask the L2`). `--dry-run` prints `hold: yes|no|unknown` and goes on;
+`--post-merge` and the resume of a merged PR never read labels.
+An L3 never removes `hold`: that is a rule, not a guard, and the PR's timeline shows who did.
 
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
 `molten-validate`, both MIT.

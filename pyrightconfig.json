@@ -1,0 +1,6 @@
+{
+  "typeCheckingMode": "basic",
+  "pythonVersion": "3.10",
+  "include": ["hooks", "scripts", "skills", "tests", ".github/privacy"],
+  "extraPaths": ["hooks", "skills/write-goal/scripts", "scripts"]
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""loopkit shell guard: a PreToolUse hook (Bash) with three refusals.
+"""loopkit shell guard: a PreToolUse hook (Bash) with five refusals.
 
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
   (c) the command runs `pkill` or `killall`, in every session (a pattern kill can stop other sessions' work). A `kill`
@@ -19,11 +19,15 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
       docs/superpowers/plans; any other pathspec magic, and what it does not read (`$`, a glob, an unknown option) on a
       master or a plans folder, is refused); and `git switch`, `git checkout <branch>` or
       `git checkout -b` when the repo is on a `state/*` branch (a goal's state worktree).
+  (e) the session is a level session (L0-L3; no level is the owner's own and untouched) and the command runs `yes`, `stress`
+      or `stress-ng` as a program, or has a `while true`, `while :` or `until false` loop and no `sleep` word anywhere
+      (literal text, coarse): "no CPU burners: fake slowness in the test; to answer a prompt, use the installer's -y, or
+      printf 'y\\n' |" (so `yes | installer` is refused too).
 A heredoc fed to bash, sh or zsh is read as commands: the refusals apply to its body. A command wrapped in `heavy <who>`
 or `loopkit heavy <who>` is read as the command it wraps.
 Anything else, and any internal error, is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either). The
 command is read with heavy_guard's reader (imported): quotes, comments and heredoc bodies are data; `$( )`, backticks,
-`bash -c`, `env`, `cd X &&` and the like are read through. When both refusals hit, (a) is the reason.
+`bash -c`, `env`, `cd X &&` and the like are read through. When several refusals hit, the first of (a), (c), (e), (b), (d) is the reason.
 """
 
 import sys
@@ -62,6 +66,9 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
          "output use run_in_background or pipe to tail.")
+BURNER = "no CPU burners: fake slowness in the test; to answer a prompt, use the installer's -y, or printf 'y\\n' |"
+BURNERS = ("yes", "stress", "stress-ng")
+LOOP = re.compile(r"\b(?:while\s+(?:true|:)|until\s+false)\s*(?:[;&\n#]|$)")
 MASTER = ("loopkit: that changes a goal master plan (or its state worktree) by shell; the master is edited only by its goal "
           "session through Edit, and never its Level line")
 FILE_TAIL = " (cp, mv, rm, chmod, ln and the like on a *-master.md file; reading one is fine)"
@@ -178,7 +185,7 @@ def remote_force(found, cwd, depth=0):  # HUNK ssh: the remote command is read f
 
 
 def writes(cmd, cwd, found):
-    """Whether cmd writes a file through the shell; found: its commands (one walk, shared by the three rules)."""
+    """Whether cmd writes a file through the shell; found: its commands (one walk, shared by the rules)."""
     if redirects(cmd):
         return True
     for w, _ in found:
@@ -224,6 +231,16 @@ def kills(found):
     """KILL when the commands found run `pkill` or `killall` (read through wrappers, `bash -c`, `heavy`, `$( )`), else
     None. A `kill` with a pattern or group target is not checked yet."""
     return KILL if any(base(w[0]) in ("pkill", "killall") for w, _ in found) else None
+
+
+def burns(cmd, found):
+    """BURNER when a command found is `yes`, `stress` or `stress-ng`, or cmd has a `while true`, `while :` or `until false`
+    loop and no `sleep` word anywhere (literal text: a `sleep` outside the loop body hides the loop), else None."""
+    if any(base(w[0]) in BURNERS for w, _ in found):
+        return BURNER
+    if LOOP.search(cmd.replace("\\\n", " ")) and not re.search(r"\bsleep\b", cmd):
+        return BURNER
+    return None
 
 
 def is_master(p):
@@ -394,15 +411,16 @@ def on_state(folder):
 
 
 def scan(cmd, cwd, depth=0):
-    """(force, write, kill, opaque, master): whether cmd force-pushes, writes a file through the shell, kills by pattern,
-    the kinds of what cannot be read (see heavy_guard.nested; "deep" past MAX_DEPTH), and master() of its commands. A
-    heredoc fed to python or node is scanned with that language's write patterns, one fed to a shell as commands."""
+    """(force, write, kill, opaque, master, burn): whether cmd force-pushes, writes a file through the shell, kills by
+    pattern, the kinds of what cannot be read (see heavy_guard.nested; "deep" past MAX_DEPTH), master() of its commands,
+    and whether it burns CPU. A heredoc fed to python or node is scanned with that language's write patterns, one fed to a
+    shell as commands."""
     opaque = []
     if depth > MAX_DEPTH:
-        return False, False, False, ["deep"], (None, None)
+        return False, False, False, ["deep"], (None, None), None
     found = list(walk(cmd, cwd, True, opaque))  # one pass for the rules
     force = any(force_push(w) for w, _ in found) or remote_force(found, cwd)
-    write, kill, mast = writes(cmd, cwd, found), kills(found), master(found)
+    write, kill, mast, burn = writes(cmd, cwd, found), kills(found), master(found), burns(cmd, found)
     for before, body in heredocs(cmd):
         if not INTERPRETER.search(before):
             continue
@@ -412,23 +430,25 @@ def scan(cmd, cwd, depth=0):
         elif kind == "node":
             write = write or bool(NODE_WRITES.search(body))
         elif kind == "shell":
-            f, wr, k, o, _ = scan(body, cwd, depth + 1)  # its force, kill, master and unreadable parts were read by walk above
-            force, write, kill, opaque = force or f, write or wr, kill or k, opaque + o
-    return force, write, kill, opaque, mast
+            f, wr, k, o, _, b = scan(body, cwd, depth + 1)  # its force, kill, master and unreadable parts were read by walk above
+            force, write, kill, opaque, burn = force or f, write or wr, kill or k, opaque + o, burn or b
+    return force, write, kill, opaque, mast, burn
 
 
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None. The level is read last, and only when there is something a level decides."""
     if too_long(cmd) and level(cwd):  # at L0 to L3 (no level: read as before)
         return TOO_LONG
-    force, write, kill, opaque, (tail, switch) = scan(cmd, cwd)
+    force, write, kill, opaque, (tail, switch), burn = scan(cmd, cwd)
     if force:
         return FORCE
     if kill:
         return kill
-    if not (write or opaque or tail or switch):
+    if not (write or opaque or tail or switch or burn):
         return None
     lv = level(cwd)
+    if burn and lv:
+        return burn
     if write and lv:
         return WRITE
     if lv and lv["level"] in ("L2", "L3"):
