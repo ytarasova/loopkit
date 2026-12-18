@@ -2927,10 +2927,25 @@ def subagent_settings_test() -> None:
             r = run_load(repo)
             assert r.returncode == 1 and "subagent_models" in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
 
-        for non_obj in ("[]", '"hi"'):
+        for non_obj in ("[]", '"hi"', "null"):
             write_raw(non_obj)
-            r = run_load(repo)
-            assert r.returncode == 1 and "Traceback" not in r.stderr, (non_obj, r.stderr)
+            for fn in (run_load, run_subagent_models):
+                r = fn(repo)
+                assert r.returncode == 1 and "Traceback" not in r.stderr, (non_obj, fn, r.stderr)
+
+        cfg_path = f"{repo}/.claude/loopkit.json"
+        with open(cfg_path, "wb") as f:
+            f.write(b"\xff\xfe")
+        for fn in (run_load, run_subagent_models):
+            r = fn(repo)
+            assert r.returncode == 1 and "Traceback" not in r.stderr, ("invalid-utf8", fn, r.stderr)
+
+        os.unlink(cfg_path)
+        os.symlink(f"{repo}/.claude/missing.json", cfg_path)
+        for fn in (run_load, run_subagent_models):
+            r = fn(repo)
+            assert r.returncode == 1 and "Traceback" not in r.stderr, ("dangling-symlink", fn, r.stderr)
+        os.unlink(cfg_path)
 
         # load_subagent_models ignores unrelated bad keys and validates only subagent_models.
         for unrelated_bad, expected_sm in (

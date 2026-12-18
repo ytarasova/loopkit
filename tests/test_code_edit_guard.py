@@ -245,12 +245,16 @@ class Guard(unittest.TestCase):
     def test_invalid_or_unreadable_settings_keep_original_wording(self):
         for raw, leak in (
             ("{bad", None),
+            ("[]", None),
+            ("null", None),
+            ("123", None),
             (json.dumps({"subagents": "other-tool"}), "other-tool"),
             (json.dumps({"subagents": "agy", "subagent_models": {"review": "model-strong"}}), "model-strong"),
         ):
             repo, _ = self._repo_with_settings(raw)
             got = self.refused(f"{repo}/src/x.py", env=L3, cwd=repo)
             self.assertEqual(got, reason("L3"), raw)
+            self.allowed(f"{repo}/docs/plans/p.md", env=L3, cwd=repo)
             if leak:
                 self.assertNotIn(leak, got)
         if os.geteuid() != 0:
@@ -258,6 +262,15 @@ class Guard(unittest.TestCase):
             os.chmod(cfg_path, 0o000)
             self.addCleanup(os.chmod, cfg_path, 0o644)
             self.assertEqual(self.refused(f"{repo}/src/x.py", env=L3, cwd=repo), reason("L3"))
+
+    def test_non_string_plans_dir_refuses_code_and_uses_default_plans_dir(self):
+        for bad_plans_dir in (None, 123, ["docs/plans"]):
+            repo, _ = self._repo_with_settings(json.dumps({"plans_dir": bad_plans_dir}))
+            self.assertEqual(self.refused(f"{repo}/src/x.py", env=L3, cwd=repo), reason("L3"), bad_plans_dir)
+            self.allowed(f"{repo}/docs/plans/p.md", env=L3, cwd=repo)
+        repo_agy, _ = self._repo_with_settings(json.dumps({"plans_dir": None, "subagents": "agy"}))
+        self.assertEqual(self.refused(f"{repo_agy}/src/x.py", env=L3, cwd=repo_agy), reason_agy("L3"))
+        self.allowed(f"{repo_agy}/docs/plans/p.md", env=L3, cwd=repo_agy)
 
 
 if __name__ == "__main__":

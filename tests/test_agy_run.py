@@ -519,6 +519,9 @@ time.sleep(30)
         )
         bad_cases = (
             "{bad",
+            "[]",
+            '"hi"',
+            "null",
             json.dumps({"subagent_models": {"build": "-evil"}}),
             json.dumps({"subagent_models": {"build": {"R0": "model-fast", "R1": "model-fast"}}}),
             json.dumps({"subagent_models": {"review": "model-strong"}}),
@@ -597,6 +600,63 @@ time.sleep(30)
                 self.assertEqual(len(res_missing.stderr.strip().splitlines()), 1, (py_path, res_missing.stderr))
                 self.assertFalse(os.path.exists(sentinel_marker), py_path)
                 self.assertFalse(os.path.exists(os.path.join(tmp_sub, "loopkit-agy")), py_path)
+
+    def test_dangling_symlink_and_invalid_utf8_settings_exit_2(self):
+        marker = os.path.join(self.root, "bad-bytes-or-link.marker")
+        sentinel = self._write_script(
+            os.path.join(self.bindir, "sentinel-agy-edge"),
+            f"#!{sys.executable}\nopen({marker!r}, 'w').write('ran')\n",
+        )
+        repo_symlink = self.make_repo()
+        os.makedirs(os.path.join(repo_symlink, ".claude"), exist_ok=True)
+        os.symlink("missing.json", os.path.join(repo_symlink, ".claude", "loopkit.json"))
+
+        repo_utf8 = self.make_repo()
+        os.makedirs(os.path.join(repo_utf8, ".claude"), exist_ok=True)
+        with open(os.path.join(repo_utf8, ".claude", "loopkit.json"), "wb") as f:
+            f.write(b"\xff\xfe")
+
+        for label, repo in (("symlink", repo_symlink), ("invalid-utf8", repo_utf8)):
+            for extra in (["--risk", "R1"], []):
+                with tempfile.TemporaryDirectory() as td:
+                    res = self.run_wrapper(
+                        [*extra, "--cwd", repo, "hi"],
+                        env={"AGY_BIN": sentinel, "TMPDIR": td},
+                    )
+                    self.assertEqual(res.returncode, 2, (label, extra, res.stderr))
+                    self.assertEqual(res.stdout, "", (label, extra))
+                    self.assertEqual(len(res.stderr.strip().splitlines()), 1, (label, extra, res.stderr))
+                    self.assertFalse(os.path.exists(marker), (label, extra))
+                    self.assertFalse(os.path.exists(os.path.join(td, "loopkit-agy")), (label, extra))
+
+    def test_non_git_cwd_uses_default_model_ignoring_local_settings(self):
+        for raw in (None, json.dumps({"subagent_models": {"build": "model-fast"}}), "{bad"):
+            with tempfile.TemporaryDirectory() as td:
+                non_git = os.path.realpath(td)
+                if raw is not None:
+                    os.makedirs(os.path.join(non_git, ".claude"), exist_ok=True)
+                    with open(os.path.join(non_git, ".claude", "loopkit.json"), "w", encoding="utf-8") as f:
+                        f.write(raw)
+                for extra in ([], ["--risk", "R2"]):
+                    res = self.run_wrapper(["--level", "build", *extra, "--cwd", non_git, "hi"])
+                    self.assertEqual(res.returncode, 0, (raw, extra, res.stderr))
+                    _, payload = self.parse_fake_output(res.stdout)
+                    argv = payload["argv"]
+                    self.assertEqual(argv[argv.index("--model") + 1], "gemini-pro-orchestrator-neon", (raw, extra))
+
+    def test_review_and_probe_launch_with_broken_settings(self):
+        for raw in ("{bad", json.dumps({"subagent_models": {"build": "-evil"}})):
+            repo = self.make_repo(raw_settings=raw)
+            for level, expected_model in (
+                ("review", "gemini-4-neon-xhigh"),
+                ("probe", "gemini-4-hydrogen-low"),
+            ):
+                for extra in ([], ["--risk", "R2"]):
+                    res = self.run_wrapper(["--level", level, *extra, "--cwd", repo, "hi"])
+                    self.assertEqual(res.returncode, 0, (raw, level, extra, res.stderr))
+                    _, payload = self.parse_fake_output(res.stdout)
+                    argv = payload["argv"]
+                    self.assertEqual(argv[argv.index("--model") + 1], expected_model, (raw, level, extra))
 
 
 if __name__ == "__main__":
