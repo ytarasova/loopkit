@@ -1,0 +1,20 @@
+changelog.d/agy-builder-setting.md
+  h_49e32adfdccd7c 1,5-6
+skills/write-goal/scripts/check-goal.py
+  h_49e32adfdccd7c 20-21,367,375-376,395,400
+skills/write-goal/scripts/config.py
+  h_49e32adfdccd7c 29-33,84-105,116,119-131,189
+skills/write-goal/templates/master.md
+  h_49e32adfdccd7c 32,60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d5ccf604a1f7ecbea16fd90c60bf59c1e0b7f9f0",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
