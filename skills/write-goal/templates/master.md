@@ -29,7 +29,7 @@ names the use cases it proves, and every changeset's evidence is told by them.
 ## Models
 
 Orchestrator: {{FILL: Opus 5.5 or Fable 5.2}}, because {{FILL: the reason, from write-goal's models.md}}. Each step below names its
-subagent's model (haiku, sonnet, opus or fable; a repo whose builder is agy writes `Model: agy` on build steps) and why; a step that writes code is on the repo's builder (sonnet by default, or agy), or haiku when mechanical, and
+subagent's model (haiku, sonnet, opus or fable; a repo whose `subagents` is `"agy"` may write `Model: agy` on any step) and why; under `"claude"` (the default), a step that writes code is on sonnet, or haiku when mechanical, and
 opus or fable only for R2 and design. Reviewers run on at least the model of what they review.
 
 ## Order
@@ -57,7 +57,7 @@ An unanswered decision stops the run. An answer longer than a row is a decision 
 
 **Steps**
 
-1. {{FILL: step, with the exact command}} Proves UC1. Model: {{FILL: haiku, sonnet, opus or fable, or agy when builder is agy (opus or fable only for R2 and design; sonnet or agy builds, haiku for mechanical work), and why}}. Estimate: {{FILL: 1h or less, at most 4h}}. Risk: {{FILL: R0, R1 or R2}} because {{FILL: the reason}}. Lands: main.
+1. {{FILL: step, with the exact command}} Proves UC1. Model: {{FILL: haiku, sonnet, opus or fable, or agy when subagents is agy (under claude: opus or fable only for R2 and design; sonnet builds, haiku for mechanical work), and why}}. Estimate: {{FILL: 1h or less, at most 4h}}. Risk: {{FILL: R0, R1 or R2}} because {{FILL: the reason}}. Lands: main.
 
 **Gates**
 

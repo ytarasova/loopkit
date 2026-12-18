@@ -26,7 +26,11 @@ DEFAULTS = {
     "intent_dir": "docs/specs",  # read by the intent skill
     "ends_at": "pr",  # "pr": the goal ends at an open PR; "production": it ends on gates read after deploy
     "orchestrator": "Opus 5.5",  # the default; the intent recommends Opus 5.5 or Fable 5.2 per goal (models.md)
-    "builder": "sonnet",  # "sonnet": today's rule (haiku when mechanical); "agy": build steps may name Model: agy
+    "subagents": "claude",  # "claude": today's rules (sonnet builds, haiku mechanical, opus/fable design/review/diagnosis); "agy": everything below L3
+    "subagent_command": "agy --dangerously-skip-permissions -p",  # start command for an agy subagent, non-empty string
+    "subagent_models": {"build": "", "review": ""},  # named model per kind of work; both required when subagents is "agy"
+    "subagent_models_allowed": [],  # regexes each named subagent model must match when non-empty
+    "review_model_differs": False,  # true refuses build equal to review in subagent_models
     "max_parallel": 5,
     "runner": "",  # the one entry point for commands, e.g. "make", "rake", "./bin/dev"
     "bypass": [],  # backticked commands that skip the runner, e.g. ["npx", "bundle exec"]
@@ -77,8 +81,28 @@ def load() -> dict:
     bad = []
     if cfg["ends_at"] not in ("pr", "production"):
         bad.append(f'ends_at is {cfg["ends_at"]!r}; use "pr" or "production"')
-    if cfg["builder"] not in ("sonnet", "agy"):
-        bad.append(f'builder is {cfg["builder"]!r}; use "sonnet" or "agy"')
+    if "builder" in cfg:
+        bad.append('builder is now subagents; rename "builder" to "subagents" ("claude" or "agy")')
+    if cfg["subagents"] not in ("claude", "agy"):
+        bad.append(f'subagents is {cfg["subagents"]!r}; use "claude" or "agy"')
+    if not isinstance(cfg["subagent_command"], str) or not cfg["subagent_command"].strip():
+        bad.append("subagent_command must be a non-empty string")
+    sm_raw = cfg["subagent_models"]
+    if isinstance(sm_raw, dict) and not set(sm_raw) - {"build", "review"} and all(isinstance(v, str) for v in sm_raw.values()):
+        sm_ok = True
+        sm: dict[str, str] = {"build": "", "review": "", **sm_raw}
+    else:
+        sm_ok = False
+        sm = {"build": "", "review": ""}
+        bad.append('subagent_models must be {"build": "<model>", "review": "<model>"}')
+    if sm_ok and cfg["subagents"] == "agy":
+        missing = [k for k in ("build", "review") if not sm[k].strip()]
+        if missing:
+            bad.append(f'subagents is "agy", so subagent_models must name non-empty {", ".join(missing)} (never rely on the agent\'s default model)')
+    if not isinstance(cfg["review_model_differs"], bool):
+        bad.append("review_model_differs must be true or false")
+    elif cfg["review_model_differs"] and sm_ok and sm["build"].strip() and sm["build"].strip() == sm["review"].strip():
+        bad.append(f'review_model_differs is true, so subagent_models.build and subagent_models.review cannot both be {sm["build"]!r}')
     if not isinstance(cfg["bypass"], list):
         bad.append("bypass must be a list of commands")
     if not isinstance(cfg["assurance"], list):
@@ -89,9 +113,22 @@ def load() -> dict:
         bad.append("push_state must be true or false")
     if not isinstance(cfg["not_code"], list):
         bad.append("not_code must be a list of regexes")
-    for key in ("risk_r2", "risk_r2_diff", "test_commands"):
+    for key in ("risk_r2", "risk_r2_diff", "test_commands", "subagent_models_allowed"):
         if not isinstance(cfg[key], list) or not all(isinstance(x, str) for x in cfg[key]):
             bad.append(f"{key} must be a list of strings")
+    allowed_rx: list[re.Pattern[str]] = []
+    allowed_ok = isinstance(cfg["subagent_models_allowed"], list) and all(isinstance(x, str) for x in cfg["subagent_models_allowed"])
+    for rx in cfg["subagent_models_allowed"] if isinstance(cfg["subagent_models_allowed"], list) else []:
+        try:
+            if isinstance(rx, str):  # a non-string is already reported above
+                allowed_rx.append(re.compile(rx))
+        except re.error as e:
+            allowed_ok = False
+            bad.append(f"subagent_models_allowed has {rx!r}, which is not a regex: {e}")
+    if sm_ok and allowed_ok and allowed_rx:
+        for role in ("build", "review"):
+            if sm[role].strip() and not any(p.search(sm[role]) for p in allowed_rx):
+                bad.append(f"subagent_models.{role} is {sm[role]!r}, which matches no regex in subagent_models_allowed")
     for rx in cfg["test_commands"] if isinstance(cfg["test_commands"], list) else []:
         try:
             if isinstance(rx, str):  # a non-string is already reported above
@@ -149,6 +186,7 @@ def load() -> dict:
         bad.append(f'mutation is {cfg["mutation"]!r}; use "required" or "none"')
     if bad:
         sys.exit(f"{FILE}: " + "; ".join(bad))
+    cfg["subagent_models"] = sm
     cfg["evidence"] = {**DEFAULTS["evidence"], **ev}
     if cfg["mutation"] == "none":  # check-pr.py then neither asks for nor reads a mutation result
         cfg["assurance"] = [c for c in cfg["assurance"] if str(c).lower() != "mutation"]  # a partial map keeps the default for each key it leaves out
