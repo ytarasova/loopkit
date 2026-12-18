@@ -119,6 +119,8 @@ done, the worktree is yours to remove (job 6).
    `.claude/loopkit.json` for 6), within the host's heavy-check lock and memory. Each lane has its own worktree and
    opens its own PR off main; a step whose `Lands:` line names a set or a plan PR follows that. One chunk is one ask, one PR, at
    its level's target (write-goal, Risk levels: R0 15 min, R1 45 min, R2 2 h), at the lowest level the change allows. Independent chunks are never stacked: a chunk that needs another waits for its merge.
+   Independent items run at once, each on its own agy worker up to `max_parallel`; a PR never waits behind an unrelated
+   one; where only part of a change depends on something else, split it and ship the rest now.
 4. A goal's brief answers six things: the goal, and how done is checked by something outside the implementer;
    observability; data security; access control, with a test that a refused caller is refused; audit; the check after
    deploy. A gap is stated with its reason.
@@ -129,7 +131,9 @@ done, the worktree is yours to remove (job 6).
    it with `gh pr view <n> --json state,mergeCommit`. In a repo with no L2, the L3 also runs the repo's release script,
    if it has one, after its merge, and reports to L1 in digests.
    A PR opens, or leaves draft, only when its evidence, review rounds and `check-pr.py` are done on its head, so from
-   open to merge only CI, the merge and the release step remain (under 10 minutes); send back one that opens early. One
+   open to merge only CI, the merge and the release step remain (under 10 minutes); send back one that opens early. Ready
+   means ready: a draft with green CI and that evidence is readied at once. A red PR in a batch is fixed on agy while the
+   train moves on. A fallback with a deadline starts at once when the wait has no owner. One
    ask per PR (a finding outside it is a new PR); an R1 diff is at most the `evidence` setting's `r1_lines` changed lines; a PR open or building
    past its level's target (R0 15 min, R1 45 min, R2 2 h, write-goal, Risk levels) stops, split or escalated.
 6. Clean up as work completes: when an L3's last step is ticked and its merge is verified, end its session and remove its
@@ -145,7 +149,8 @@ done, the worktree is yours to remove (job 6).
    port-forwards are started by the L3, detached, never inside a subagent. At each sweep, a worker with no tool call for
    10 minutes is stopped and its result read from its files (agy runs are already covered by `agy-run`'s watchdog).
 8. At each sweep run `check-goal.py <slug>` on each goal: it also catches a stamp that lags and a build step on opus or
-   fable. Nudge the L3 whose file lags.
+   fable. Nudge the L3 whose file lags. List every serial wait and cut those that are not true dependencies. A goal
+   session is never idle with ready work; its "Waiting" names the external thing (CI run id, merge-queue position) and ETA.
 9. A write to the issue tracker (a new issue, a state, a label, an assignee, a parent, a date, a comment) goes to L0
    with SendMessage (yours, and any your L3s hand you; never through the L1), with what, which issue, why and its source;
    L0 checks it against the tracker's rules and makes it or says why not. Reading needs no hand-off.

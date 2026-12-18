@@ -80,6 +80,12 @@ start at once, on the project's L2, or from you where it has none.
    and that no lane is idle while the queue holds a ready chunk. Text drawn dim in a prompt box is the agent's own
    suggestion, never the owner's words: do not submit it, and do not report it as an answer. An instruction the owner
    typed but did not send (not dim) you may submit.
+   Independent items run at once, each on its own agy worker up to `max_parallel`; a PR never waits behind an unrelated
+   one; a change only partly blocked is split and the rest ships now.
+   A red PR in a batch is fixed on agy while the train moves on; a draft with green CI and its evidence is readied at once.
+   List every serial wait and cut those that are not true dependencies; a fallback with a deadline starts at once when
+   the wait has no owner. A goal session is never idle with ready work: "Waiting" names the external thing (CI run id,
+   merge-queue position) and its ETA.
    Roll call: read each live session's model, the latest `"model"` in its transcript. A session other than L1 on Opus is
    switched with `/model sonnet` when idle (into an empty input, Messaging); confirm the switch and report it.
    The first read of a host that has no level files or progress files yet is from the sessions' transcripts only (under

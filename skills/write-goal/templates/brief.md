@@ -45,5 +45,10 @@ it, then CONSTITUTION.md and CLAUDE.md.
 - Merging: you merge your own PRs. In a repo with no L2 you also run the release script, if it has one, after the merge,
   and report to L1 in digests.
 - Before a PR is marked ready or put to review: `check-pr.py <PR> --ready` ok (no conflict, no open change request).
+- No serial waits: independent items run at once, each on its own agy worker up to `max_parallel`; a PR never waits behind
+  an unrelated one; when only part of a change is blocked, split it and ship the rest now.
+- A red PR in a batch is fixed on agy while the train moves on. A draft with green CI and its evidence is readied at once.
+  A fallback with a deadline starts at once when the wait has no owner.
+- Never idle with ready work: "Waiting" names the external thing (CI run id, merge-queue position) and its ETA.
 - Report in the shape of the report template (write-goal, templates/report.md), and end with the evidence report
   page and one message (write-goal, At the end).
