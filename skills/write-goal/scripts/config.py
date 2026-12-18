@@ -213,13 +213,17 @@ def load() -> dict:
     for rx in cfg["subagent_models_allowed"] if isinstance(cfg["subagent_models_allowed"], list) else []:
         try:
             if isinstance(rx, str):  # a non-string is already reported above
-                allowed_rx.append(re.compile(rx))
+                if not rx:
+                    allowed_ok = False
+                    bad.append("subagent_models_allowed cannot contain an empty regex")
+                else:
+                    allowed_rx.append(re.compile(rx))
         except re.error as e:
             allowed_ok = False
             bad.append(f"subagent_models_allowed has {rx!r}, which is not a regex: {e}")
     if allowed_ok and allowed_rx:
         for name, model in _model_entries(sm):
-            if not any(p.search(model) for p in allowed_rx):
+            if not any(p.fullmatch(model) for p in allowed_rx):
                 bad.append(f"subagent_models.{name} is {model!r}, which matches no regex in subagent_models_allowed")
     for rx in cfg["test_commands"] if isinstance(cfg["test_commands"], list) else []:
         try:
