@@ -45,6 +45,7 @@ This list is provisional: the owner has not ruled on it yet. It is the only plac
 
 - Anything this repo's constitution or CLAUDE.md says cannot be taken back or needs the owner.
 - Anything that reaches outside the owner's own machines and repos in a new way.
+  Running subagents on `agy` (the Antigravity CLI; allowed models: the five Gemini names in `write-goal/models.md`, no others), with `--dangerously-skip-permissions`, is not new: the owner made it the standard for every repo (see `/loopkit:agy`). Bypass mode for Claude sessions is the standard too.
 - In particular: a force-push or rewriting pushed history; a write to production outside the normal deploy; deleting a
   branch, a database, a volume or any data that cannot be restored; reading, printing or moving a secret; spending
   money; sending mail or chat to a person outside the owner's sessions.
