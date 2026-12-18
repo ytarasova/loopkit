@@ -678,10 +678,24 @@ class PeerIdentityTests(unittest.TestCase):
         self.assertNotIn(3001, procs)
 
     def test_classify_agent_interpreter_flags_and_exe_path(self) -> None:
+        for removed in ("_INTERP_FLAGS", "_INTERP_MAP", "ENV_ARG_FLAGS"):
+            self.assertFalse(hasattr(peer, removed), f"{removed} should be removed")
         cases = [
             ("node -r preload /opt/pkg/claude-code/cli.js", None, None, "claude"),
             ("node --max-old-space-size 4096 /opt/pkg/claude-code/cli.js", None, None, "claude"),
             ("python3 -W ignore /usr/local/bin/agy-run", None, None, "agy"),
+            ("python3 -Xa=W /usr/local/bin/agy-run", None, None, "agy"),
+            ("python3 -Wignore:X /usr/local/bin/agy-run", None, None, "agy"),
+            ("sh +eo errexit agy", None, None, "agy"),
+            ("bash -O extglob claude", None, None, "claude"),
+            ("env -iu FOO claude", None, None, "claude"),
+            ("env --split-string=claude", None, None, "claude"),
+            ("deno run agy", None, None, "agy"),
+            ("bun run claude", None, None, "claude"),
+            ("node --max-http-header-size 16384 claude-code/cli.js", None, None, "claude"),
+            ("/opt/my apps/agy-run --flag", None, None, "agy"),
+            ("node /opt/my apps/claude-code/cli.js", None, None, "claude"),
+            ("/opt/my apps/claude --print", None, None, "claude"),
             ("env -u ANTHROPIC_API_KEY claude", None, None, "claude"),
             ("env -C /tmp -u KEY node -r preload /opt/claude-code/cli.js", None, None, "claude"),
             ("sh -o errexit /tmp/agy", None, None, "agy"),
@@ -690,8 +704,11 @@ class PeerIdentityTests(unittest.TestCase):
             ('node -r "broken /opt/claude-code/cli.js', None, None, "claude"),
             ("python3 innocent.py", "/usr/local/bin/claude", None, "claude"),
             ("innocent -r preload /opt/claude-code/cli.js", "/usr/bin/node", None, "claude"),
-            ("python3 client.py claude", None, None, None),
-            ("python3 client.py agy", None, None, None),
+            ("python3 client.py claude", None, None, "claude"),
+            ("python3 client.py agy", None, None, "agy"),
+            ("python3 client.py worker", None, None, None),
+            ("python3 strategy.py legacy", None, None, None),
+            ("env -u ANTHROPIC_API_KEY python3 caller.py", None, None, None),
         ]
         for command, exe_path, argv, expected in cases:
             with self.subTest(command=command, exe_path=exe_path):
@@ -711,8 +728,12 @@ class PeerIdentityTests(unittest.TestCase):
         self.assertTrue(reg["ok"], reg)
 
         fake_agy = _write_wrapper(self.tmp, "agy")
+        spaced_dir = self.tmp / "dir with spaces"
+        spaced_dir.mkdir()
+        spaced_agy = _write_wrapper(spaced_dir, "agy")
         for argv in (
             [fake_agy],
+            [spaced_agy],
             ["env", "-u", "FOO", fake_agy],
             ["sh", "-o", "errexit", fake_agy],
         ):
@@ -844,9 +865,11 @@ class PeerIdentityTests(unittest.TestCase):
         self.assertEqual(nested["reason"], "intervening_agent")
 
     def test_duplicate_pid_and_duplicate_pane_refused_without_leaking_ids(self) -> None:
-        pane_sh = _write_wrapper(self.tmp, "pane_sh")
         fake_claude = _write_wrapper(self.tmp, "claude")
-        worker = self._spawn_worker([pane_sh, fake_claude])
+        pane_sh_path = self.tmp / "pane_sh"
+        pane_sh_path.write_text(f'#!/bin/sh\n"{fake_claude}" "$@"\n', encoding="utf-8")
+        os.chmod(pane_sh_path, stat.S_IRWXU)
+        worker = self._spawn_worker([str(pane_sh_path)])
         pane_pid = worker.pid
         self.panes[pane_pid] = peer.TmuxPane("%77", pane_pid, "secret-pane")
 
@@ -950,6 +973,175 @@ class PeerIdentityTests(unittest.TestCase):
         resp = json.loads(out.strip())
         self.assertFalse(resp["ok"])
         self.assertEqual(resp["reason"], "pid_gone")
+
+    def test_peer_cred_required_and_macos_pid_signed(self) -> None:
+        euid = os.geteuid()
+        procs = {
+            10: _make_proc(10, 1, "tmux -S /tmp/t.sock", start_time=50),
+            100: _make_proc(100, 10, "zsh", start_time=100),
+            101: _make_proc(101, 100, "claude", start_time=101),
+        }
+        reg = peer.PeerRegistry(
+            tmux_socket=self.tmux_socket_arg,
+            tmux_lookup=lambda: peer.TmuxSnapshot(
+                self.canonical_tmux_socket,
+                10,
+                {100: peer.TmuxPane("%1", 100, "alpha")},
+            ),
+            snapshot_fn=lambda: dict(procs),
+            level_dirs=[],
+        )
+        for bad in (101, True, None):
+            with self.subTest(method="register", bad=bad):
+                with self.assertRaises(TypeError):
+                    reg.register(bad)  # type: ignore[arg-type]
+        for bad in (101, False, "101"):
+            with self.subTest(method="identify", bad=bad):
+                with self.assertRaises(TypeError):
+                    reg.identify(bad)  # type: ignore[arg-type]
+
+        class _NegPidSock:
+            def getsockopt(self, level: int, optname: int, buflen: int = 0) -> bytes:
+                del level, optname, buflen
+                return struct.pack("5IiII", euid, euid, 20, euid, 20, -1, 1000, 1)
+
+        with mock.patch.object(peer.sys, "platform", "darwin"):
+            with self.assertRaises(peer.PeerIdentityError) as ctx:
+                peer.get_peer_cred(_NegPidSock())  # type: ignore[arg-type]
+        self.assertEqual(ctx.exception.reason, "invalid_peer_pid")
+
+    def test_concurrent_registrations_and_aba_drop_safe(self) -> None:
+        euid = os.geteuid()
+
+        # Part A: slow registration A snapshots before B registers, must not prune B.
+        procs_a: dict[int, peer.ProcInfo] = {
+            10: _make_proc(10, 1, "tmux -S /tmp/t.sock", start_time=50),
+            100: _make_proc(100, 10, "zsh", start_time=100),
+            101: _make_proc(101, 100, "claude", start_time=101),
+            102: _make_proc(102, 101, "python3 caller.py", start_time=102),
+        }
+        panes_a: dict[int, peer.TmuxPane] = {
+            100: peer.TmuxPane("%1", 100, "sess-a"),
+            200: peer.TmuxPane("%2", 200, "sess-b"),
+        }
+        a_snapshotted = threading.Event()
+        b_registered = threading.Event()
+
+        def snap_fn_a() -> dict[int, peer.ProcInfo]:
+            snap = dict(procs_a)
+            if threading.current_thread().name == "reg-a":
+                a_snapshotted.set()
+            return snap
+
+        def tmux_fn_a() -> peer.TmuxSnapshot:
+            if threading.current_thread().name == "reg-a":
+                self.assertTrue(b_registered.wait(timeout=5.0))
+            return peer.TmuxSnapshot(self.canonical_tmux_socket, 10, dict(panes_a))
+
+        reg_a_inst = peer.PeerRegistry(
+            tmux_socket=self.tmux_socket_arg,
+            tmux_lookup=tmux_fn_a,
+            snapshot_fn=snap_fn_a,
+            level_dirs=[],
+        )
+
+        out_a: list[peer.RegisteredSession] = []
+        err_a: list[BaseException] = []
+        out_b: list[peer.RegisteredSession] = []
+        err_b: list[BaseException] = []
+
+        def run_a() -> None:
+            try:
+                sess, _ = reg_a_inst.register(peer.PeerCred(pid=102, uid=euid))
+                out_a.append(sess)
+            except BaseException as exc:  # pragma: no cover - test capture
+                err_a.append(exc)
+
+        def run_b() -> None:
+            try:
+                sess, _ = reg_a_inst.register(peer.PeerCred(pid=202, uid=euid))
+                out_b.append(sess)
+            except BaseException as exc:  # pragma: no cover - test capture
+                err_b.append(exc)
+
+        t_a = threading.Thread(target=run_a, name="reg-a", daemon=True)
+        t_a.start()
+        self.assertTrue(a_snapshotted.wait(timeout=5.0))
+
+        procs_a[200] = _make_proc(200, 10, "zsh", start_time=110)
+        procs_a[201] = _make_proc(201, 200, "claude", start_time=111)
+        procs_a[202] = _make_proc(202, 201, "python3 caller.py", start_time=112)
+
+        t_b = threading.Thread(target=run_b, name="reg-b", daemon=True)
+        t_b.start()
+        t_b.join(timeout=5.0)
+        self.assertEqual(err_b, [])
+        self.assertEqual(len(out_b), 1)
+        b_registered.set()
+
+        t_a.join(timeout=5.0)
+        self.assertEqual(err_a, [])
+        self.assertEqual(len(out_a), 1)
+
+        self.assertEqual(reg_a_inst.identify(peer.PeerCred(pid=102, uid=euid)).session, out_a[0])
+        self.assertEqual(reg_a_inst.identify(peer.PeerCred(pid=202, uid=euid)).session, out_b[0])
+
+        # Part B: _drop_locked identity check prevents ABA deletion of replacement session on same pane.
+        procs_b: dict[int, peer.ProcInfo] = {
+            10: _make_proc(10, 1, "tmux -S /tmp/t.sock", start_time=50),
+            100: _make_proc(100, 10, "zsh", start_time=100, pidversion=10),
+            101: _make_proc(101, 100, "claude", start_time=101, pidversion=1),
+            102: _make_proc(102, 101, "python3 caller.py", start_time=102, pidversion=2),
+        }
+        panes_b: dict[int, peer.TmuxPane] = {100: peer.TmuxPane("%1", 100, "sess-aba")}
+        id_in_tmux = threading.Event()
+        allow_id_finish = threading.Event()
+
+        def tmux_fn_b() -> peer.TmuxSnapshot:
+            if threading.current_thread().name == "id-stale":
+                id_in_tmux.set()
+                self.assertTrue(allow_id_finish.wait(timeout=5.0))
+            return peer.TmuxSnapshot(self.canonical_tmux_socket, 10, dict(panes_b))
+
+        reg_b_inst = peer.PeerRegistry(
+            tmux_socket=self.tmux_socket_arg,
+            tmux_lookup=tmux_fn_b,
+            snapshot_fn=lambda: dict(procs_b),
+            level_dirs=[],
+        )
+        reg_b_inst.register(peer.PeerCred(pid=102, uid=euid))
+        procs_b[100] = _make_proc(100, 10, "zsh", start_time=100, pidversion=11)
+
+        stale_exc: list[BaseException] = []
+
+        def run_stale() -> None:
+            try:
+                reg_b_inst.identify(peer.PeerCred(pid=102, uid=euid))
+            except BaseException as exc:
+                stale_exc.append(exc)
+
+        t_stale = threading.Thread(target=run_stale, name="id-stale", daemon=True)
+        t_stale.start()
+        self.assertTrue(id_in_tmux.wait(timeout=5.0))
+
+        del procs_b[101]
+        del procs_b[102]
+        procs_b[201] = _make_proc(201, 100, "claude", start_time=201, pidversion=3)
+        procs_b[202] = _make_proc(202, 201, "python3 caller.py", start_time=202, pidversion=4)
+        s2, _ = reg_b_inst.register(peer.PeerCred(pid=202, uid=euid))
+
+        allow_id_finish.set()
+        t_stale.join(timeout=5.0)
+        self.assertEqual(len(stale_exc), 1)
+        self.assertIsInstance(stale_exc[0], peer.PeerIdentityError)
+        assert isinstance(stale_exc[0], peer.PeerIdentityError)
+        self.assertEqual(stale_exc[0].reason, "pid_reused")
+
+        self.assertEqual(reg_b_inst.identify(peer.PeerCred(pid=202, uid=euid)).session, s2)
+        procs_b[301] = _make_proc(301, 100, "claude", start_time=301, pidversion=5)
+        with self.assertRaises(peer.PeerIdentityError) as dup_ctx:
+            reg_b_inst.register(peer.PeerCred(pid=301, uid=euid))
+        self.assertEqual(dup_ctx.exception.reason, "duplicate_pane")
 
 
 if __name__ == "__main__":
