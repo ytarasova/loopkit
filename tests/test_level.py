@@ -49,7 +49,7 @@ class Level(unittest.TestCase):
 
     def test_env_levels_and_words(self):
         for token, want in (("L0", "L0"), ("L1", "L1"), ("L2", "L2"), ("L3", "L3"),
-                            ("chief", "L0"), ("lead", "L2"), ("epic", "L3"), ("worker", "L3")):
+                            ("chief", "L0"), ("lead", "L2"), ("product-engineer", "L3"), ("epic", "L3"), ("worker", "L3")):
             self.assertEqual(self.read(LOOPKIT_LEVEL=token, LOOPKIT_SESSION="w")["level"], want, token)
         self.assertIsNone(self.read(LOOPKIT_LEVEL="L3"))
         git("checkout", "-q", "-b", "state/foo", cwd=self.repo)
@@ -59,8 +59,9 @@ class Level(unittest.TestCase):
 
     def test_plan_header_resolution(self):
         git("checkout", "-q", "-b", "state/foo", cwd=self.repo)
-        master(self.repo, "foo", "Level: epic. Parent: lead.")
-        self.assertEqual(self.read(), {"level": "L3", "session": "", "parent": "lead"})
+        for token in ("product-engineer", "epic"):
+            master(self.repo, "foo", f"Level: {token}. Parent: lead.")
+            self.assertEqual(self.read(), {"level": "L3", "session": "", "parent": "lead"}, token)
         master(self.repo, "foo", "Level: L4. Parent: lead.")
         self.assertIsNone(self.read())
 

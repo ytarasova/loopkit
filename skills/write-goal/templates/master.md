@@ -28,7 +28,7 @@ names the use cases it proves, and every changeset's evidence is told by them.
 
 ## Models
 
-Orchestrator: {{FILL: Opus 5.5 or Fable 5.2}}, because {{FILL: the reason, from write-goal's models.md}}. One epic per goal, started via `ade goal <goal.txt>` (sets `/goal` by tmux); the epic builds every step itself with no worker sessions or subagents, and the project lead reviews in its own thread. Each step below names the model (`haiku`, `sonnet`, `opus`, or `fable`) and why.
+Orchestrator: {{FILL: Opus 5.5 or Fable 5.2}}, because {{FILL: the reason, from write-goal's models.md}}. One product engineer per goal, started via `ade goal <goal.txt>` (sets `/goal` by tmux); the product engineer builds every step itself with no subagents, and the project lead reviews in its own thread. Each step below names the model (`haiku`, `sonnet`, `opus`, or `fable`) and why.
 
 ## Order
 

@@ -18,7 +18,7 @@ prompt carries:
 - one question: what would the owner object to here? Each finding quotes the
   ask, the correction or the principle above that it breaks.
 
-The project lead runs this read directly in its own thread (no subagents or worker sessions): never the epic that built the change.
+The project lead runs this read directly in its own thread (no subagents): never the product engineer that built the change.
 
 ## What it returns
 
@@ -45,7 +45,7 @@ sent back as work.
 | Each PR, before it opens | the body and the branch | project lead in its own thread |
 | Each message claiming done, merged or fixed | the message and its evidence | project lead in its own thread |
 
-The project lead reviews directly in its own thread (no review subagents or worker sessions).
+The project lead reviews directly in its own thread (no review subagents).
 
 Reviewers, the walker, the watch and the reader itself are not dispatches
 it reads. At a UI task it reads step 7's walker report and drives the
@@ -61,10 +61,10 @@ other points the result is a Log line.
 
 ## The watch
 
-The project lead runs the watch directly in its own thread (no subagents or worker sessions) at least every 30 minutes while In flight lists anything. It reads:
+The project lead runs the watch directly in its own thread (no subagents) at least every 30 minutes while In flight lists anything. It reads:
 
 - the progress file's diff since the last watch;
-- each In flight epic's screen or transcript entries stamped after the last
+- each In flight product engineer's screen or transcript entries stamped after the last
   `Watched:` time (each entry carries its time), never a whole transcript;
 - the corrections and asks the owner's reader carries.
 
@@ -74,7 +74,7 @@ never the owner's instruction; a supervisor reading a session's screen
 acts on the transcript, not on the prompt box.
 
 It returns object or ask findings, as the reader does. The project lead acts
-the same turn: an object is sent to the epic via `ade send` (or `hive_send`
+the same turn: an object is sent to the product engineer via `ade send` (or `hive_send`
 for Claude sessions); an ask goes under
 Waiting on and to the owner. Then `progress.py <slug> watch` stamps
 `Watched: <time>`; the first dispatch stamps the first. While work is in

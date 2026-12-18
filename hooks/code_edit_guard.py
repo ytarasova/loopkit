@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""loopkit code-edit guard: a PreToolUse hook (Edit, Write, MultiEdit, NotebookEdit): chief (L0), L1 and lead (L2)
-main threads write no repo code; an epic/worker (L3) may write code in its own linked git worktree or a sibling
+"""loopkit code-edit guard: a PreToolUse hook (Edit, Write, MultiEdit, NotebookEdit): chief (L0), L1 and project lead (L2)
+main threads write no repo code; a product engineer (L3) may write code in its own linked git worktree or a sibling
 linked worktree of the same repo in the same parent folder, never on the default branch.
 
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) a write to a file in a git working tree when
@@ -28,8 +28,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from level import GIT_SECONDS, LEVEL_MAP, level  # noqa: E402
 
 TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
-ROUTE_CLAUDE = "Hand this to an epic: a Neon (agy), Sonnet or Opus goal session in its own worktree, started by the lead"
-ROUTE_AGY = "Hand this to an epic: a Neon (agy), Sonnet or Opus goal session in its own worktree, started by the lead"
+ROUTE_CLAUDE = "Hand this to a product engineer: a Neon (agy), Sonnet or Opus goal session in its own worktree, started by the project lead"
+ROUTE_AGY = "Hand this to a product engineer: a Neon (agy), Sonnet or Opus goal session in its own worktree, started by the project lead"
 REASON = ("loopkit: this {} session's main thread writes no code. The owner: \"can we make sure we don't use opus models "
           "for actual buildin\" and \"that should be part of loopkit\". {} for this edit; plans, progress, evidence and "
           "page files are yours.")
@@ -87,7 +87,7 @@ def check_write(path):
 
 
 def own_worktree_code_allowed(cwd, top, git_dir, common, rel):
-    """Whether an L3 (epic/worker) session may write code here: its own or a sibling linked worktree of the same repo, never .git or default branch."""
+    """Whether an L3 (product-engineer) session may write code here: its own or a sibling linked worktree of the same repo, never .git or default branch."""
     if top is None or rel == ".git" or rel.startswith(".git/"):
         return False
     rt_top, rt_git_dir, rt_common = os.path.realpath(top), os.path.realpath(git_dir), os.path.realpath(common)

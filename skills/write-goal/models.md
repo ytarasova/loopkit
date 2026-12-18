@@ -9,7 +9,7 @@ $2 / $10. Read current prices and model names from the docs before quoting them;
 
 ## The orchestrator: Opus 5.5 or Fable 5.2
 
-The plan's `Orchestrator:` is the model for the goal's design decisions. The sessions themselves are started explicitly: `chief` (`L0`) on Opus, `lead` (`L2`) on Sonnet, and one `epic` per goal set with `/goal` via `ade goal <goal.txt>` on Neon (`agy`), Sonnet, or Opus chosen by complexity (no worker sessions, no subagents).
+The plan's `Orchestrator:` is the model for the goal's design decisions. The sessions themselves are started explicitly: `chief` (`L0`) on Opus, `project lead` (`lead` / `L2`) on Sonnet, and one `product engineer` (`product-engineer`) per goal set with `/goal` via `ade goal <goal.txt>` on Neon (`agy`), Sonnet, or Opus chosen by complexity (no subagents).
 
 Opus 5.5 is the default: long-running agentic coding and knowledge work. Fable 5.2 is the most capable model, for demanding
 reasoning and long-horizon agentic work, at twice Opus's price. The docs' own advice: start on Opus, move to Fable when Opus at
@@ -27,7 +27,7 @@ An L3 goal session may run on **Sonnet 5.5** (`new-goal.py --orchestrator "Sonne
 
 ## A model per step
 
-The master plan writes `Model: <haiku | sonnet | opus>` on every step, with its reason in a few words. There is one epic per goal (started via `ade goal <goal.txt>`), building everything itself with no worker sessions or subagents; the project lead reviews in its own thread. Code-building steps run on Neon (`agy`), Sonnet, or Opus as picked by the lead; Opus or Fable handles intake, goal drafting, design decisions, and R2 review (with lead review in its own thread); the lead session writes no code itself. `check-goal.py` fails a step on opus or
+The master plan writes `Model: <haiku | sonnet | opus>` on every step, with its reason in a few words. There is one product engineer per goal (started via `ade goal <goal.txt>`), building everything itself with no subagents; the project lead reviews in its own thread. Code-building steps run on Neon (`agy`), Sonnet, or Opus as picked by the project lead; Opus or Fable handles intake, goal drafting, design decisions, and R2 review (with project lead review in its own thread); the project lead session writes no code itself. `check-goal.py` fails a step on opus or
 fable (from kit 0.14.5) unless its title starts with design, review, diagnose or orchestrate (after fresh-context, whole-*,
 final, ux or security) and the whole step before its `Model:` names no second build verb; a design word later in the line does not exempt it.
 

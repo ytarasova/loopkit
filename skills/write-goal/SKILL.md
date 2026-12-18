@@ -29,7 +29,7 @@ of the kit. The scripts live under this skill's base directory, shown when
 the skill loads; run them by absolute path from the target repo:
 
 ```bash
-python3 <base>/scripts/new-goal.py --slug <slug> --title "<title>" --parent <session>   # --level chief|lead|epic (or L0|L1|L2|L3), default L3
+python3 <base>/scripts/new-goal.py --slug <slug> --title "<title>" --parent <session>   # --level chief|lead|product-engineer (or L0|L1|L2|L3), default L3
 python3 <base>/scripts/check-goal.py <slug>    # must print "ok"
 python3 <base>/scripts/test_goal_kit.py        # runs in loopkit's own CI only (adopting repos do not run kit tests)
 pipx run ruff==0.15.20 check .                 # the kit's own repo only: lint first (about 0.2 s); CI's lint job runs the same
@@ -47,7 +47,7 @@ file plus the list of decisions you answered for them.
 
 This is the one home of the effort rules (other skills point here). Effort follows the ask: the master plan quotes the ask, estimates total build hours, and gives each step a time budget (`Budget: 1h`, `1.5h`, `2h 30m`, `90m`, or `Estimate:`); there is no step or plan size limit. A tool, checker or census the ask does not name needs the owner's yes. `check-goal.py` enforces only that new goals quote the ask and give every step a time budget; older goals only warn.
 
-A step at twice its budget stops and reports up with one recommendation (cut scope, split, or continue; over budget never merges unproven work or cuts proof); the parent answers. Found work gets its own ticket and never joins the goal unless the ask cannot work without it. The owner's ask goes first: start at once as an extra epic or in place of unasked work (branch kept); L1 may tell an L3 directly, copying its L2. First version small: open the PR when it works and is green, improve later; independent PRs never stack (straight off main), dependents start on the branch instead of waiting for merge. An ETA mostly review, waiting or queue goes back down with a change before it goes up. Before a question goes up, search the owner's earlier rulings; if answered, act.
+A step at twice its budget stops and reports up with one recommendation (cut scope, split, or continue; over budget never merges unproven work or cuts proof); the parent answers. Found work gets its own ticket and never joins the goal unless the ask cannot work without it. The owner's ask goes first: start at once as an extra product engineer or in place of unasked work (branch kept); L1 may tell an L3 directly, copying its L2. First version small: open the PR when it works and is green, improve later; independent PRs never stack (straight off main), dependents start on the branch instead of waiting for merge. An ETA mostly review, waiting or queue goes back down with a change before it goes up. Before a question goes up, search the owner's earlier rulings; if answered, act.
 
 Same quality at higher speed: speed never comes from removing or loosening a gate, test, threshold or review level; it comes from not repeating identical proof, running side by side, caching and not waiting. A test red before a fix and green after stays; no manual mutation testing or seeded faults as proof. The full local test run stays in the loop within `.claude/loopkit.json` `test_budget` (default 5 min); over budget is a defect with its own ticket, fixed by faster tests, never dropped or left to CI. One full loop per push, one at a time per laptop; fix rounds run only the failing files; reviewers read results and do not rerun them. A session's full local loop starts its independent checks side by side (lint, type check, unit tests at once), never one after another; tiers that share a database run in sequence (whole-repo checks still go through `heavy <worktree> <command>`: submit them together, the lock decides how many run, never skip the lock). Example: one session ran six checks one after another, about 3 h; side by side, about 1 h.
 
@@ -71,8 +71,8 @@ Evidence by level. Take the lowest level the change allows; the L2 may raise it,
 | Level | What it is | Evidence | Target, dispatch to merge |
 | --- | --- | --- | --- |
 | **R0** | Text, docs, config; outside every `risk_r2` path and `risk_r2_diff` pattern; at most 50 changed lines; text and docs only (a changed file not matched by `not_code`, and not under `plans_dir`, is not: R1 or R2); no logic. | CI green and one review line. No mutation. `check-pr.py` as it asks today. | 15 min |
-| **R1** | Ordinary logic. | The test first (red before fix, green after). Automated `mutation` when configured (`mutation: not-applicable, <why>` where there is no logic). Lead review in its own thread, batched per epic daily or at 3 waiting when touching checks, test gates or shared code (fix rounds back to the epic). `check-pr.py`: Assurance, Evidence by use case with live proof, Signal. About 200 changed lines max (`r1_lines` warning). | 45 min |
-| **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | Lead review in its own thread (always; fix rounds back to the epic). Automated `mutation` when configured. Live proof and a signal. | 2 h |
+| **R1** | Ordinary logic. | The test first (red before fix, green after). Automated `mutation` when configured (`mutation: not-applicable, <why>` where there is no logic). Project lead review in its own thread, batched per product engineer daily or at 3 waiting when touching checks, test gates or shared code (fix rounds back to the product engineer). `check-pr.py`: Assurance, Evidence by use case with live proof, Signal. About 200 changed lines max (`r1_lines` warning). | 45 min |
+| **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | Project lead review in its own thread (always; fix rounds back to the product engineer). Automated `mutation` when configured. Live proof and a signal. | 2 h |
 
 Verification uses the standard tool for the job: mutation with mutmut or cosmic-ray for Python and Stryker `--incremental` for
 TypeScript, lint with ruff, tests with the language's standard runner. A home-grown tool needs a stated reason and the L1's agreement.
@@ -86,8 +86,8 @@ draft, only when its evidence, review rounds and `check-pr.py` are done on its h
 
 The run rules:
 
-- Lead review in its own thread (no review subagents): R2 always; R1 when touching checks, test gates or shared code (batched per epic daily or at 3 waiting); R0 none. Fix rounds go back to the epic.
-- Epics (`epic`) are sizeable, long-running Neon (`agy`), Sonnet or Opus builders (days of work) and never start a subagent. The lead picks the model by complexity, records the pick and a one-line reason in the progress file and report, and confirms with the owner (via chief) when unsure; no default is forced.
+- Project lead review in its own thread (no review subagents): R2 always; R1 when touching checks, test gates or shared code (batched per product engineer daily or at 3 waiting); R0 none. Fix rounds go back to the product engineer.
+- Product engineers (`product-engineer`) are sizeable, long-running Neon (`agy`), Sonnet or Opus builders (days of work) and never start a subagent. The project lead picks the model by complexity, records the pick and a one-line reason in the progress file and report, and confirms with the owner (via chief) when unsure; no default is forced.
 - The owner sets any depth.
 
 ## The lifecycle
@@ -120,7 +120,7 @@ would accept it. Every rule below is a case of that.
    work back to the step it names.
 6. Commit the three files on that branch and hand the owner the goal file.
 7. Starting the run. A long `/goal` typed or pasted into a running session
-   lands as pasted text and never arms. Start each epic interactively with
+   lands as pasted text and never arms. Start each product engineer interactively with
    `ade goal <goal.txt>` (sets `/goal` by tmux in its own worktree, not `ade new` plus a typed brief; keeps
    `--dangerously-skip-permissions` and never runs on the default model).
    Then read the session for "Goal set"; without it no goal runs. The goal
@@ -128,7 +128,7 @@ would accept it. Every rule below is a case of that.
    carries the `Done means:` line, asks for the tracking page and live proof,
    and names the owner's grants with their commands and the repo's tracker parents.
 
-**Levels and reports.** Roles are `chief` (`L0`), `lead`, and `epic` (one epic per goal set with `/goal`; each epic builds everything itself, no worker sessions or subagents). Its master plan header names `Level: epic.` and `Parent:`, the lead it reports to (`epic` reports to its `lead` only). Each report is one line under `## Reports` written by `progress.py report`; blockers or decisions go with `hive_send` at once, while finish, live and signal lines go in the lead's hourly report to `chief` (merged and live, blocked, needs the owner, tracker lines batched). `orchestrate` and `supervise` hold the level table; `hive-rule.md` holds the routed-ruling rule.
+**Levels and reports.** Roles are `chief` (`L0`), `project lead` (`lead`), and `product engineer` (`product-engineer`: one per goal set with `/goal`, building everything itself, no subagents). Its master plan header names `Level: product-engineer.` and `Parent:`, the project lead it reports to (`product-engineer` reports to its project lead only). Each report is one line under `## Reports` written by `progress.py report`; blockers or decisions go with `hive_send` at once, while finish, live and signal lines go in the project lead's hourly report to `chief` (merged and live, blocked, needs the owner, tracker lines batched). `orchestrate` and `supervise` hold the level table; `hive-rule.md` holds the routed-ruling rule.
 
 **While it runs**, the rules a long run drops first; `check-goal.py` fails the
 first three, and a progress file with no tracking link:
@@ -171,7 +171,7 @@ first three, and a progress file with no tracking link:
   under Waiting on for the owner to see; work does not stop for it, but a
   shipping run does not deploy that path until the owner has seen it.
 - Look before you ask (Effort follows the ask); never stop to ask whether to continue.
-- Keep the machine under about 80% load; when CI runners back up, group work into fewer PRs. Max `max_epics` (2, `max_l3` fallback) epics per lead; extra work queues with the lead.
+- Keep the machine under about 80% load; when CI runners back up, group work into fewer PRs. Max `max_product_engineers` (`2`, `max_epics`/`max_l3` aliases) product engineers per project lead; extra work queues with the project lead.
 - Past about 200k tokens, bring the progress file current and hand off from it.
 - Agents sharing a repo coordinate through the progress file.
 
@@ -187,7 +187,7 @@ reminder, a "why did I have to") is a row of Owner corrections that turn.
 
 Read [`references/tracking.md`](references/tracking.md) when setting up the page, rebuilding it, or filing issues: how to republish it, what it shows, the evidence report, and the tracker's labels and maintenance rules.
 
-**Models.** An epic is a sizeable Neon (`agy`), Sonnet or Opus builder (days of work) and never starts a subagent. The project lead picks the model by task complexity (no default is forced), records the pick and a one-line reason in the epic's progress file and report, and asks the owner (via `chief`) when unsure. The master plan names `Orchestrator:` and each step's `Model:` per [`models.md`](models.md).
+**Models.** A product engineer is a sizeable Neon (`agy`), Sonnet or Opus builder (days of work) and never starts a subagent. The project lead picks the model by task complexity (no default is forced), records the pick and a one-line reason in the product engineer's progress file and report, and asks the owner (via `chief`) when unsure. The master plan names `Orchestrator:` and each step's `Model:` per [`models.md`](models.md).
 
 **The sequence.** Every task runs these steps in order; a failure goes back to the step that owns it. The project lead reviews in its own thread (no review subagents), and never takes a PASS on trust without rerunning or reading the diff.
 
@@ -198,8 +198,8 @@ Read [`references/tracking.md`](references/tracking.md) when setting up the page
 | 3 | Assurance: every check in `assurance`, on the task's own commit | implementer | all green, output kept |
 | 4 | Simplify: what the change can lose, applied | implementer | assurance still green |
 | 5 | Evidence: each use case shown for its surface, written to the step's evidence file with steps 3 and 4 | implementer | `check-pr.py <file>` prints ok, except Review |
-| 6 | Review by the project lead in its own thread (when due by risk: R2 always; R1 touching checks, gates or shared code, batched daily or at 3 waiting; R0 none): correctness, quality, security, constitution | project lead | no open finding; fix rounds return to the epic |
-| 7 | UX review, for a UI use case: walked as a first-time user from the entry point | project lead | passes; fixes return to the epic |
+| 6 | Review by the project lead in its own thread (when due by risk: R2 always; R1 touching checks, gates or shared code, batched daily or at 3 waiting; R0 none): correctness, quality, security, constitution | project lead | no open finding; fix rounds return to the product engineer |
+| 7 | UX review, for a UI use case: walked as a first-time user from the entry point | project lead | passes; fixes return to the product engineer |
 | 8 | Owner read: what would the owner object to here? (`owner-reader.md`) | project lead | no object; an ask is under Waiting on |
 | 9 | Review lines written into the evidence file, beside the Owner read's | reviewer | `check-pr.py <file>` prints ok |
 | 10 | Verify: rerun the assurance and `check-pr.py` on the file, read the diff, and compare the landing it uses with the plan's `Lands:` | orchestrator | its own run agrees with the file, and the landing is the plan's or a ruling's |
@@ -308,7 +308,7 @@ run knows each plan worked. Do not copy the design into it. The master plan
 holds no state.
 
 Divide the goal with `analysis-synthesis`. Plans and steps are its tree: split
-a step until the epic can do it in one context and verify it alone (its use
+a step until the product engineer can do it in one context and verify it alone (its use
 case tests, a number, a script), and put what the others share first. Steps
 and gates are the verification at each level; the plan branch, its PR and
 `goal.md` are the synthesis, each rerunning what is below it. The run

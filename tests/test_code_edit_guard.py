@@ -24,8 +24,8 @@ def tearDownModule():
 
 def reason(level):
     return (f"loopkit: this {level} session's main thread writes no code. The owner: \"can we make sure we don't use opus "
-            "models for actual buildin\" and \"that should be part of loopkit\". Hand this to an epic: a Neon (agy), "
-            "Sonnet or Opus goal session in its own worktree, started by the lead for this edit; plans, progress, "
+            "models for actual buildin\" and \"that should be part of loopkit\". Hand this to a product engineer: a Neon (agy), "
+            "Sonnet or Opus goal session in its own worktree, started by the project lead for this edit; plans, progress, "
             "evidence and page files are yours.")
 
 
@@ -62,7 +62,7 @@ class Guard(unittest.TestCase):
                        capture_output=True, env=GITENV)
 
     def test_l0_l1_l2_and_main_checkout_l3_refused(self):
-        for token, canon in (("L0", "L0"), ("chief", "L0"), ("L1", "L1"), ("L2", "L2"), ("lead", "L2"), ("L3", "L3")):
+        for token, canon in (("L0", "L0"), ("chief", "L0"), ("L1", "L1"), ("L2", "L2"), ("lead", "L2"), ("L3", "L3"), ("product-engineer", "L3")):
             self.assertEqual(self.refused(f"{self.repo}/src/x.py", {"LOOPKIT_LEVEL": token, "LOOPKIT_SESSION": "x"}), reason(canon))
         self.allowed(f"{self.repo}/src/x.py", env={})
 
@@ -73,7 +73,7 @@ class Guard(unittest.TestCase):
             subprocess.run(["git", "init", "-q", "-b", "main", main], check=True, capture_output=True, env=GITENV)
             self.git(main, "commit", "-q", "--allow-empty", "-m", "x")
             self.git(main, "worktree", "add", "-q", wt, "-b", "side")
-            for lv in ("L3", "epic"):
+            for lv in ("L3", "product-engineer", "epic"):
                 self.allowed(f"{wt}/src/x.py", env={"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}, cwd=wt)
             for lv in ("L2", "lead"):
                 self.refused(f"{wt}/src/x.py", env={"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}, cwd=wt)
@@ -175,7 +175,7 @@ class Guard(unittest.TestCase):
             self.git(other_main, "commit", "-q", "--allow-empty", "-m", "y")
             self.git(other_main, "worktree", "add", "-q", other_wt, "-b", "feat/x")
 
-            for lv in ("L3", "epic"):
+            for lv in ("L3", "product-engineer", "epic"):
                 self.allowed(f"{goal_a_pr}/src/x.py", env={"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}, cwd=goal_a_state)
             for lv in ("L2", "lead"):
                 self.refused(f"{goal_a_pr}/src/x.py", env={"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}, cwd=goal_a_state)

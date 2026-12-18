@@ -1,6 +1,6 @@
 """Scaffold a goal's three files from the templates.
 
-    python3 new-goal.py --slug S --title T [--date D] [--ends-at pr|production] [--level L0|L1|L2|L3|chief|lead|epic|worker] [--parent SESSION]
+    python3 new-goal.py --slug S --title T [--date D] [--ends-at pr|production] [--level L0|L1|L2|L3|chief|lead|product-engineer] [--parent SESSION]
 
 --level defaults to L3; --parent is required unless --level L0 (which reports to the owner and refuses one).
 
@@ -31,13 +31,13 @@ def main() -> None:
                    help="where this goal ends, from the intent's Grants (default: the repo's ends_at)")
     p.add_argument("--orchestrator", help='the model the intent recommended, e.g. "Fable 5.2" (default: the repo\'s orchestrator)')
     p.add_argument("--level", choices=config.LEVELS, default="L3",
-                   help="this session's level (default L3; accepts L0..L3 and chief, lead, epic, worker); L0/chief takes no parent, every other level requires --parent")
+                   help="this session's level (default L3; accepts chief, lead, product-engineer, L0..L3, and legacy epic/worker); L0/chief takes no parent, every other level requires --parent")
     p.add_argument("--parent", help="the session this one reports to (required unless --level L0 or chief, refused with them)")
     a = p.parse_args()
     if a.level in ("L0", "chief") and a.parent:
         sys.exit(f"--parent is refused with --level {a.level}: {a.level} reports to the owner")
     if a.level not in ("L0", "chief") and not a.parent:
-        sys.exit(f"--parent <session> is required for --level {a.level}: L1 reports to the owner, its parent L0, L3/epic to its lead/L2 (or to L1 in a repo with no L2)")
+        sys.exit(f"--parent <session> is required for --level {a.level}: L1 reports to the owner, its parent L0, L3/product-engineer to its project lead/L2 (or to L1 in a repo with no L2)")
     if a.parent and not config.session_name(a.parent):
         sys.exit(f"--parent {a.parent!r}: one session name, letters, digits, '.', '_' and '-', not ending in '.', not 'none'")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", a.slug):

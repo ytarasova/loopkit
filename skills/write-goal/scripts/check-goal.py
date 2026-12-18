@@ -374,7 +374,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 fails.append(f"{ask} maps to no use case and was not dropped by {cfg['owner']} on a date: every ask is built and proven, or dropped by name")
             fails.extend(f"{ask} names {uc}, which the Use cases table does not define" for uc in ids if uc not in cases)
         lvl_m = re.search(rf"^Level: ({config.LEVEL_TOKEN})\.", master.split("\n## ", 1)[0], re.M)
-        l3 = bool(lvl_m and config.LEVEL_MAP[lvl_m.group(1)] == "L3")  # an L3/epic/worker goal session may run on Sonnet
+        l3 = bool(lvl_m and config.LEVEL_MAP[lvl_m.group(1)] == "L3")  # an L3/product-engineer/epic/worker goal session may run on Sonnet
         orch = re.search(rf"^Orchestrator:\s*((?:Opus|Fable{'|Sonnet' if l3 else ''})\s+[\d.]+)", secs.get("Models", ""), re.M)
         if "Models" in secs and not orch:
             fails.append('master plan "## Models" names no orchestrator ("Orchestrator: Opus 5.5" or "Fable 5.2", on an L3 also "Sonnet 5.5", and why)')
