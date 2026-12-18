@@ -1,0 +1,10 @@
+Roles and models, as text in the skills: at most three Claude layers (L1 on Opus, L2 and L3 on Sonnet), every session started on an explicit model, and relays that send blockers, decisions and rulings at once and the rest in digests.
+
+| Change | Where |
+| --- | --- |
+| Layers, intake and goal creation by L1 and one fresh Opus subagent, the owner approving only scope changes, outward specs and R2, Opus only for intake, goal drafting, design decisions and R2 review. | `skills/supervise`, `skills/orchestrate`, `skills/intent`, `skills/write-goal` |
+| Sessions start with an explicit `--model`; the supervisor's roll call switches a non-L1 session found on Opus; the brief names the session's model. | `skills/supervise`, `skills/orchestrate`, `skills/write-goal/templates/brief.md` |
+| The write-goal Common mistakes table moves to `references/mistakes.md`, to keep SKILL.md under 500 lines. | `skills/write-goal` |
+
+Upgrading: nothing to change.
+

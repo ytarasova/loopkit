@@ -8,6 +8,8 @@ You own {{FILL: the ticket id with its title, e.g. ABC-123 "Tracking pages"}} fo
 `{{FILL: <plans_dir>/<date>-<slug>-goal.md}}` on `state/{{FILL: slug}}`; read it, the master plan and the progress file beside
 it, then CONSTITUTION.md and CLAUDE.md.
 
+- Model: this session is an L3 on Sonnet, started with `--model sonnet`, never the default model. Opus is only for design
+  decisions and R2 review, by subagent.
 - The tracking page: before your first push, publish it (claude-artifacts, private to the owner) and write
   `Tracking: <link> ETA: <YYYY-MM-DD HH:MM> <zone>` at the top of the progress file, the ETA in the owner's local time
   (`date +%Z`). Republish it at every push of that file, the ETA restated from measured durations.
@@ -28,12 +30,14 @@ it, then CONSTITUTION.md and CLAUDE.md.
   file writes, no heredocs, `>` or `>>` or `tee` into files. Bash runs programs only; a program's own output file (a test
   report, a build artifact) is fine. Put this rule in every subagent prompt.
 - Messages: agents message with ListAgents and SendMessage only, never by typing into a pane. A subagent reports in its final report and
-  messages no other session. Send only merges, blockers, decisions for the owner, the owner's rulings and missed or moved
-  ETAs (new ETA and why); every message names the ETA of each open item. No acks, plans or progress notes. Time stamps come from `date`.
+  messages no other session. Send blockers, decisions for the owner, the owner's rulings and missed or moved ETAs (new ETA
+  and why) at once, everything else (merges included) in digests; every message names the ETA of each open item. No acks, plans or progress notes. Time stamps come from `date`.
 - Load: neither you nor a subagent starts a synthetic CPU burner or load generator. A timing or flaky reproduction runs as
   one job, under the repo's heavy-check lock if it has one; the pressure comes from shrinking the budget inside the test.
 - A step you refuse or cannot take goes to the owner under Waiting on as a command they can run; never to another
   session.
+- Merging: you merge your own PRs. In a repo with no L2 you also run the release script, if it has one, after the merge,
+  and report to L1 in digests.
 - Before a PR is marked ready or put to review: `check-pr.py <PR> --ready` ok (no conflict, no open change request).
 - Report in the shape of the report template (write-goal, templates/report.md), and end with the evidence report
   page and one message (write-goal, At the end).

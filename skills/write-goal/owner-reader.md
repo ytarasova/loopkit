@@ -45,7 +45,7 @@ sent back as work.
 | The plan, before the first dispatch | the master plan, the goal, the Granted list | opus |
 | Each implementer or fix dispatch | the subagent's prompt | sonnet |
 | Each task: step 8 of the sequence | the evidence file, the walk, the running product | the step's model or higher |
-| Each PR, before it opens | the body and the branch | opus |
+| Each PR, before it opens | the body and the branch | opus on R2, else sonnet |
 | Each message claiming done, merged or fixed | the message and its evidence | sonnet |
 
 Reviewers, the walker, the watch and the reader itself are not dispatches
