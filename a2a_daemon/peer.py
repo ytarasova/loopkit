@@ -248,9 +248,10 @@ def resolve_level_record(tmux_session_name: str, level_dirs: Sequence[str] | Non
     dirs = list(level_dirs) if level_dirs is not None else ([os.path.join(os.environ["ADE_STATE"], "ade-levels")] if os.environ.get("ADE_STATE") else [os.path.join(os.path.expanduser("~/.local/state"), "ade-levels")] + ([os.path.join(os.environ["XDG_STATE_HOME"], "ade-levels")] if os.environ.get("XDG_STATE_HOME") else []))
     for folder in dirs:
         try:
-            dfd = os.open(folder, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+            # O_NOFOLLOW only guards the last component: strip trailing slashes so a symlinked dir is not followed
+            dfd = os.open(folder.rstrip("/") or "/", os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
         except OSError as exc:
-            if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+            if exc.errno == errno.ENOENT:
                 continue
             return None
         try:

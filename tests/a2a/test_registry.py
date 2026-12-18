@@ -426,6 +426,111 @@ class PeerRegistryServerTests(unittest.TestCase):
         self.assertEqual(len(srv.registry._stamps), 1)
         self.assertEqual(self._verify(sock_path, 301, h, 201)["mark"], "unknown")
 
+    def _cred(self, pid: int) -> peer.PeerCred:
+        return peer.PeerCred(pid=pid, uid=self.euid)
+
+    def _after_list_once(self, reg: registry.SessionRegistry, action) -> None:  # type: ignore[no-untyped-def]
+        """Run `action` once, right after the next list_sessions() of the peer registry returns."""
+        inner = reg._peer_registry
+        assert inner is not None
+        real = inner.list_sessions
+        state = {"armed": True}
+
+        def wrapped():  # type: ignore[no-untyped-def]
+            out = real()
+            if state["armed"]:
+                state["armed"] = False
+                action()
+            return out
+
+        inner.list_sessions = wrapped  # type: ignore[method-assign]
+
+    def test_concurrent_register_and_stamp_is_not_pruned(self) -> None:
+        reg = self._start_server().registry
+        for pid in (101, 301):
+            reg.register(self._cred(pid))
+        h1, h2 = hashlib.sha256(b"one").hexdigest(), hashlib.sha256(b"two").hexdigest()
+
+        def register_and_stamp() -> None:
+            reg.register(self._cred(201))
+            reg.stamp(self._cred(201), to="leaf", sha256=h2)
+
+        self._after_list_once(reg, register_and_stamp)
+        reg.stamp(self._cred(101), to="leaf", sha256=h1)
+        self.assertIn(("leaf", "mid", h2), reg._stamps)
+        self.assertIn(("leaf", "boss", h1), reg._stamps)
+
+    def test_dying_sender_stamp_does_not_overwrite_successor(self) -> None:
+        reg = self._start_server().registry
+        for pid in (101, 301):
+            reg.register(self._cred(pid))
+        h = hashlib.sha256(b"same text").hexdigest()
+        succ: dict[str, peer.RegisteredSession] = {}
+        inner = reg._peer_registry
+        assert inner is not None
+        real_identify = inner.identify
+        state = {"armed": True}
+
+        def identify(cred):  # type: ignore[no-untyped-def]
+            out = real_identify(cred)
+            if state["armed"]:
+                state["armed"] = False
+                del self.procs[101]
+                self.procs[102] = _make_proc(102, 100, "claude", start_time=200)
+                reg.register(self._cred(102))
+                reg.stamp(self._cred(102), to="leaf", sha256=h)
+                succ["s"] = next(s for s in inner.list_sessions() if s.session_pid == 102)
+            return out
+
+        inner.identify = identify  # type: ignore[method-assign]
+        with self.assertRaises(peer.PeerIdentityError):
+            reg.stamp(self._cred(101), to="leaf", sha256=h)
+        self.assertIs(reg._stamps[("leaf", "boss", h)].sender_session, succ["s"])
+
+    def test_restarted_recipient_cannot_verify_predecessor_stamp(self) -> None:
+        reg = self._start_server().registry
+        for pid in (101, 301):
+            reg.register(self._cred(pid))
+        h = hashlib.sha256(b"for the old leaf").hexdigest()
+        reg.stamp(self._cred(101), to="leaf", sha256=h)
+        del self.procs[301], self.procs[302]
+        self.procs[303] = _make_proc(303, 300, "claude", start_time=300)
+        reg.register(self._cred(303))
+        mark, sender, _card, _sha = reg.verify(self._cred(303), sha256=h, sender_pid=101)
+        self.assertEqual(mark, "unknown")
+        self.assertIsNone(sender)
+        self.assertEqual(len(reg._stamps), 0)
+
+    def test_verify_with_dying_sender_keeps_successor_stamp(self) -> None:
+        reg = self._start_server().registry
+        for pid in (101, 301):
+            reg.register(self._cred(pid))
+        h = hashlib.sha256(b"same text").hexdigest()
+        reg.stamp(self._cred(101), to="leaf", sha256=h)
+
+        def sender_dies_successor_stamps() -> None:
+            del self.procs[101]
+            self.procs[102] = _make_proc(102, 100, "claude", start_time=200)
+            reg.register(self._cred(102))
+            reg.stamp(self._cred(102), to="leaf", sha256=h)
+
+        self._after_list_once(reg, sender_dies_successor_stamps)
+        mark, _sender, _card, _sha = reg.verify(self._cred(302), sha256=h, sender_pid=101)
+        self.assertEqual(mark, "unknown")
+        self.assertIn(("leaf", "boss", h), reg._stamps)
+        self.assertEqual(reg.verify(self._cred(302), sha256=h, sender_pid=102)[0], "above")
+
+    def test_one_sender_cannot_evict_another_senders_stamps(self) -> None:
+        reg = self._start_server().registry
+        for pid in (101, 201, 301):
+            reg.register(self._cred(pid))
+        h_mid = hashlib.sha256(b"mid").hexdigest()
+        reg.stamp(self._cred(201), to="leaf", sha256=h_mid)
+        for i in range(registry.MAX_STAMPS_PER_SENDER + 10):
+            reg.stamp(self._cred(101), to="leaf", sha256=hashlib.sha256(str(i).encode()).hexdigest())
+        self.assertEqual(len(reg._stamps), registry.MAX_STAMPS_PER_SENDER + 1)
+        self.assertIn(("leaf", "mid", h_mid), reg._stamps)
+
     def test_stamp_for_unregistered_recipient_refused(self) -> None:
         srv = self._start_server()
         sock_path = srv.socket_path
@@ -538,7 +643,10 @@ class PeerRegistryServerTests(unittest.TestCase):
         self.clock.now = 1000.0
         self.assertTrue(self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h_ttl})["ok"])
 
+        h_live = hashlib.sha256(b"live").hexdigest()
+        self.assertTrue(self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h_live})["ok"])
         self.clock.now = 1599.0
+        self.assertEqual(self._verify(sock_path, 302, h_live, 101)["mark"], "above")
         self.clock.now = 1600.1
         v_expired = self._verify(sock_path, 302, h_ttl, 101)
         self.assertEqual(v_expired["mark"], "unknown")

@@ -29,6 +29,7 @@ MAX_REQUEST_BYTES = 65536
 READ_TIMEOUT_SECONDS = 5.0
 STAMP_TTL_SECONDS = 600.0
 MAX_STAMPS = 1024
+MAX_STAMPS_PER_SENDER = 64
 MAX_WORKERS = 16
 MAX_ANCESTOR_HOPS = 16
 VALID_ACTIONS = frozenset({"register", "list", "stamp", "verify"})
@@ -49,6 +50,7 @@ class MessageStamp:
     """In-memory sender stamp for a native message SHA-256."""
 
     sender_session: peer.RegisteredSession
+    recipient_session: peer.RegisteredSession
     recipient: str
     sha256: str
     created_at: float
@@ -232,13 +234,18 @@ class SessionRegistry:
             raise peer.PeerIdentityError("unverified", "tmux socket is not configured")
         return self._peer_registry
 
-    def _prune_stamps_locked(self, now_mono: float) -> None:
-        expired_keys = [
+    def _prune_stamps_locked(self, now_mono: float, live_ids: set[int], snap_at: float) -> None:
+        """Drop expired stamps and stamps of dead sessions; sessions registered after snap_at are not judged."""
+        def dead(s: peer.RegisteredSession) -> bool:
+            return s.registered_mono < snap_at and id(s) not in live_ids
+
+        for key in [
             key
             for key, stamp in self._stamps.items()
             if (now_mono - stamp.created_mono) >= self._stamp_ttl
-        ]
-        for key in expired_keys:
+            or dead(stamp.sender_session)
+            or dead(stamp.recipient_session)
+        ]:
             del self._stamps[key]
 
     @staticmethod
@@ -269,28 +276,35 @@ class SessionRegistry:
         verified = reg.identify(cred)
         recipient = self._validate_recipient(to)
         norm_sha = self._validate_sha256(sha256)
-        live = reg.list_sessions()
-        if not any(s.name == recipient for s in live):
-            raise _RequestRefusal("unknown_recipient")
-        live_ids = {id(s) for s in live}
-        now_mono = self._clock()
         sender = verified.session
-        entry = MessageStamp(
-            sender_session=sender,
-            recipient=recipient,
-            sha256=norm_sha,
-            created_at=time.time(),
-            created_mono=now_mono,
-        )
+        snap_at = time.monotonic()
+        live = reg.list_sessions()
+        live_ids = {id(s) for s in live}
+        recipient_session = next((s for s in live if s.name == recipient), None)
+        if recipient_session is None:
+            raise _RequestRefusal("unknown_recipient")
+        if id(sender) not in live_ids:
+            raise peer.PeerIdentityError("pid_gone", "sender session is no longer registered")
         key = (recipient, sender.session_id, norm_sha)
         with self._lock:
-            self._prune_stamps_locked(now_mono)
-            for dead in [k for k, st in self._stamps.items() if id(st.sender_session) not in live_ids]:
-                del self._stamps[dead]
+            now_mono = self._clock()
+            self._prune_stamps_locked(now_mono, live_ids, snap_at)
             first = self._stamps.get(key)
-            if first is not None and first.sender_session is sender:
+            if first is not None and first.sender_session is sender and first.recipient_session is recipient_session:
                 return first  # a repeat stamp refreshes nothing
+            entry = MessageStamp(
+                sender_session=sender,
+                recipient_session=recipient_session,
+                recipient=recipient,
+                sha256=norm_sha,
+                created_at=time.time(),
+                created_mono=now_mono,
+            )
             self._stamps[key] = entry
+            self._stamps.move_to_end(key)
+            mine = [k for k, st in self._stamps.items() if st.sender_session is sender]
+            for old in mine[: max(0, len(mine) - MAX_STAMPS_PER_SENDER)]:
+                del self._stamps[old]  # one session cannot evict the others' stamps
             while len(self._stamps) > self._max_stamps:
                 self._stamps.popitem(last=False)
         return entry
@@ -310,16 +324,20 @@ class SessionRegistry:
             raise _RequestRefusal("invalid_sender_pid")
         receiver = verified.session
         receiver_card = session_card(receiver)
+        snap_at = time.monotonic()
         live = reg.list_sessions()
+        live_ids = {id(s) for s in live}
         sender = next((s for s in live if s.session_pid == sender_pid), None)
-        if sender is None or not isinstance(receiver.name, str):
+        if sender is None or not isinstance(receiver.name, str) or id(receiver) not in live_ids:
             return ("unknown", None, receiver_card, norm_sha)
 
+        key = (receiver.name, sender.session_id, norm_sha)
         with self._lock:
-            self._prune_stamps_locked(self._clock())
-            stamp = self._stamps.pop((receiver.name, sender.session_id, norm_sha), None)
-        if stamp is None or stamp.sender_session is not sender:
-            return ("unknown", None, receiver_card, norm_sha)
+            self._prune_stamps_locked(self._clock(), live_ids, snap_at)
+            stamp = self._stamps.get(key)
+            if stamp is None or stamp.sender_session is not sender or stamp.recipient_session is not receiver:
+                return ("unknown", None, receiver_card, norm_sha)
+            del self._stamps[key]
         return (self._compute_mark(reg, sender, receiver), session_card(sender), receiver_card, norm_sha)
 
     @staticmethod
