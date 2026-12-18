@@ -7,11 +7,11 @@
 - Any manual mutation testing or seeded-fault instructions.
 
 ## Settings (`.claude/loopkit.json`)
-- `max_epics`: `2` (default; falls back to legacy `max_l3` when unset; enforced in `ade`).
+- `max_product_engineers`: `2` (default; accepts `max_epics` and `max_l3` aliases; enforced in `ade`).
 - `code_edit_exempt`: `["chief"]` (exempts `chief`/`L0` main threads in `bd` and nested repos/modules such as `wiki/work/ptm` that define no `code_edit_exempt` of their own; `.git` is never exempt).
 - `assurance`: remove `fitness` and keep real local checks; set `"mutation": "none"` if the repo does not run automated mutation testing.
 
 ## Skill and workflow changes
 - **No subagents:** no session dispatches subagents for build, fix, probe, research, plan, spec, or review.
-- **Interactive sessions:** leads start sizeable `epic` (`L3`) sessions on Neon (`agy`), Sonnet, or Opus (chosen by complexity) via `ade new` and steer via `ade send <session> <text>` (`hive_send` stays Claude-to-Claude).
-- **Lead review & PRs:** project leads review in their own thread (R2 always; R1 touching checks, test gates, or shared code batched; R0 none); fix rounds return to the epic. New PR bodies include `Built by: <builder>`; level words `chief`, `lead`, `epic`, `worker` work alongside `L0`..`L3`.
+- **Interactive sessions:** project leads start sizeable `product-engineer` (`L3`) sessions on Neon (`agy`), Sonnet, or Opus (chosen by complexity) via `ade goal <goal.txt>` (sets `/goal` by tmux, not `ade new` plus a typed brief) and steer via `ade send <session> <text>` (`hive_send` stays Claude-to-Claude). Use `/loopkit:lead` (legacy `/loopkit:orchestrate` points there for one release).
+- **Lead review & PRs:** project leads review in their own thread (R2 always; R1 touching checks, test gates, or shared code batched; R0 none); fix rounds return to the product engineer. New PR bodies include `Built by: <builder>`; level words `chief`, `lead`, `product-engineer` (plus legacy `epic`, `worker`) work alongside `L0`..`L3`.

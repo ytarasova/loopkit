@@ -7,11 +7,11 @@
 - Any manual mutation testing or seeded-fault instructions.
 
 ## Settings (`.claude/loopkit.json`)
-- `max_epics`: `2` (default; falls back to legacy `max_l3` when unset). `ade` enforces the concurrent epic limit per lead.
-- `code_edit_exempt`: `[]` (default; `chief`/`lead` write no repo code; `epic`/`worker` edit in their own or sibling linked worktrees).
+- `max_product_engineers`: `2` (default; accepts `max_epics` and `max_l3` aliases). `ade` enforces the concurrent product engineer limit per project lead.
+- `code_edit_exempt`: `[]` (default; `chief`/`lead` write no repo code; `product-engineer` sessions edit in their own or sibling linked worktrees).
 - `assurance`: remove `fitness` and keep real local checks; configure `"mutation": "none"` or `"mutation_levels": ["R2"]` as appropriate.
 
 ## Skill and workflow changes
 - **No subagents:** no session dispatches subagents for build, fix, probe, research, plan, spec, or review.
-- **Interactive sessions:** all sessions run interactively via `ade new` and are steered via `ade send <session> <text>` across terminal backends (`hive_send` stays Claude-to-Claude); epics (`epic`/`L3`) run on Neon (`agy`), Sonnet, or Opus by complexity.
-- **Lead review & PRs:** project leads review in their own thread (R2 always; R1 touching checks, test gates, or shared code batched; R0 none); fix rounds return to the epic. New PR bodies include `Built by: <builder>`; level words `chief`, `lead`, `epic`, `worker` work alongside `L0`..`L3`.
+- **Interactive sessions:** all product engineers run interactively via `ade goal <goal.txt>` (sets `/goal` by tmux, not `ade new` plus a typed brief) and are steered via `ade send <session> <text>` across terminal backends (`hive_send` stays Claude-to-Claude); product engineers (`product-engineer`/`L3`) run on Neon (`agy`), Sonnet, or Opus by complexity. Use `/loopkit:lead` (legacy `/loopkit:orchestrate` points there for one release).
+- **Lead review & PRs:** project leads review in their own thread (R2 always; R1 touching checks, test gates, or shared code batched; R0 none); fix rounds return to the product engineer. New PR bodies include `Built by: <builder>`; level words `chief`, `lead`, `product-engineer` (plus legacy `epic`, `worker`) work alongside `L0`..`L3`.
