@@ -1,0 +1,64 @@
+.claude-plugin/plugin.json
+  h_49e32adfdccd7c 3
+.github/privacy/patterns.txt
+  h_49e32adfdccd7c 7
+.github/privacy/test_check.py
+  h_49e32adfdccd7c 69-78
+.github/workflows/ci.yml
+  h_49e32adfdccd7c 51-62
+.gitleaksignore
+  h_49e32adfdccd7c 2-5
+CHANGELOG.md
+  h_49e32adfdccd7c 5-61,64-71,78-84
+README.md
+  h_49e32adfdccd7c 85,263,438-456,460-471
+changelog.d/kit-scan-ratio.md
+  h_49e32adfdccd7c 1,5,7
+hooks/hooks.json
+  h_49e32adfdccd7c 24
+hooks/linear_guard.py
+  h_49e32adfdccd7c 2-22,35-42,44-56,60-63,66-81,86,89-91
+hooks/shell_guard.py
+  h_49e32adfdccd7c 2,14-23,31,37,47,50,53,56-58,60,100-103,455-662,672-677,691-692,697,702-707
+skills/adopt/CONSTITUTION.md
+  h_49e32adfdccd7c 76
+skills/adopt/SKILL.md
+  h_49e32adfdccd7c 64,90
+skills/orchestrate/SKILL.md
+  h_49e32adfdccd7c 58,103
+skills/supervise/SKILL.md
+  h_49e32adfdccd7c 32
+skills/write-goal/SKILL.md
+  h_49e32adfdccd7c 34-35,78,89,123
+skills/write-goal/models.md
+  h_49e32adfdccd7c 43-52
+skills/write-goal/references/evidence.md
+  h_49e32adfdccd7c 38
+skills/write-goal/references/tracking.md
+  h_49e32adfdccd7c 46-47,53
+skills/write-goal/scripts/check-goal.py
+  h_49e32adfdccd7c 83-86,371-372
+skills/write-goal/scripts/check-pr.py
+  h_49e32adfdccd7c 8,11,137-140,480-481,483,491-492,560-562,564,581,632-636,642
+skills/write-goal/scripts/config.py
+  h_49e32adfdccd7c 10
+skills/write-goal/scripts/test_goal_kit.py
+  h_49e32adfdccd7c 155-156,250-251,255-256,258,263,266-275,308,1337,1341-1357,2187,2235-2264,2376,2378,2442,2452,2967-3001,3003,3448-3464,3466-3468,3470-3472,3474-3486
+skills/write-goal/templates/brief.md
+  h_49e32adfdccd7c 16
+tests/test_linear_guard.py
+  h_49e32adfdccd7c 23-61,137,185,193-194,196,205-251,253,255-260,262
+tests/test_shell_guard.py
+  h_49e32adfdccd7c 29-31,767-1060
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f4505a2539eca41192250eac13ac9a64cdf304ff",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
