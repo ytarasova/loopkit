@@ -43,7 +43,7 @@ Orchestrator: Sonnet 5.5, because the owner ruled that orchestrators run on Sonn
 | 1 | A2A subagent daemon | the daemon, its two backends, the client and the skill | nothing | `a2a_daemon/`, `scripts/a2a.py`, `skills/a2a/`, CI |
 | 2 | Retire the hive | the daemon as session registry, verified native messages, skills on the new tools | `hooks/hive.ts` and its two tools | `a2a_daemon/`, `hooks/`, `skills/` |
 
-Each step lands as its own PR to main. Each needs the one before; plan 2 needs plan 1. The daemon runs only when started by hand, so a merged step of plan 1 changes nothing until then. The hive stays on until step 2.4.
+Each step lands as its own PR to main. Each needs the one before; plan 2 needs plan 1's step 2 and runs beside steps 3 to 5. The daemon runs only when started by hand, so a merged step of plan 1 changes nothing until then. The hive stays on until step 2.4.
 
 ## Decisions, answered
 
@@ -74,7 +74,7 @@ Each step lands as its own PR to main. Each needs the one before; plan 2 needs p
 
 1. Diagnose agy over ACP: a throwaway client drives `agy acp` in a scratch folder and records which tools raise `session/request_permission`, what a refusal does, and whether a second prompt steers the same session; also read the three packages' current versions. Proves UC2, UC3. Model: gemini-4-neon-xhigh, a diagnosis that decides the design. Estimate: 45m. Risk: R0 because it adds one notes file. Lands: main.
 2. Daemon shell: `a2a/server.py` on `127.0.0.1:7401` with a stub backend, bearer token in a 0600 file, Host and Origin checks, folder allowlist, brief cap, queues and caps, audit log, the refused-caller test and its CI job. Proves UC5. Model: gemini-pro-orchestrator-neon, the build. Estimate: 1h. Risk: R2 because it opens a local port that runs work. Lands: main.
-3. agy backend: ACP session, the permission guard, steering, output file and 400-token summary. Proves UC1, UC2, UC3. Model: gemini-pro-orchestrator-neon, the build. Estimate: 1h 30m. Risk: R2 because the guard decides what agy may run. Lands: main.
+3. agy backend: ACP session, the permission guard (it also refuses a heavy command, such as a test suite or a build, that does not run through `heavy <worktree> <command>`, when `heavy` is installed, with a test for both), steering, output file and 400-token summary. Every brief it sends carries the same heavy rule. Proves UC1, UC2, UC3. Model: gemini-pro-orchestrator-neon, the build. Estimate: 1h 30m. Risk: R2 because the guard decides what agy may run. Lands: main.
 4. Claude backend: `claude-agent-sdk` with the owner's settings and hooks, refused while `ANTHROPIC_API_KEY` is set, opus only for review titles. Proves UC1, UC5. Model: gemini-pro-orchestrator-neon, the build. Estimate: 1h. Risk: R2 because a mistake bills the owner or runs without hooks. Lands: main.
 5. Client and skill: `scripts/a2a.py` (serve, send, wait, steer, cancel, status, smoke) and `skills/a2a/SKILL.md`, then a live smoke against the daemon. Proves UC1, UC2, UC4. Model: gemini-pro-orchestrator-neon, the build. Estimate: 1h. Risk: R1 because it is a stdlib client. Lands: main.
 
@@ -119,13 +119,15 @@ Each step lands as its own PR to main. Each needs the one before; plan 2 needs p
 1. Registry: the daemon holds one agent card per session and verifies a sender by socket, process, pane and registration; audit of every message. Proves UC6. Model: gemini-pro-orchestrator-neon, the build. Estimate: 1h 30m. Risk: R2 because it decides whose words bind a session. Lands: main.
 2. Send and list: `a2a.py sessions` and `a2a.py send-session` stamp a native message the receiver can verify. Proves UC6. Model: gemini-pro-orchestrator-neon, the build. Estimate: 1h 30m. Risk: R2 because it marks the sender. Lands: main.
 3. Rule, wrapping and skills move to the daemon's mark. Proves UC6. Model: gemini-pro-orchestrator-neon, the build. Estimate: 1h. Risk: R2 because it is the ruling rule. Lands: main.
-4. Switch off: delete `hooks/hive.ts`, after one full day of both running with no disagreement in the audit log, or sooner on the owner's word. Proves UC6. Model: gemini-pro-orchestrator-neon, the build. Estimate: 45m. Risk: R2 because it removes the trust path. Lands: main.
+4. Switch off by one setting, target 2026-12-18 12:00 EST (the owner on the slower date: "yes, too slow!"), once G5 holds; `hooks/hive.ts` stays one setting away for a day, then is deleted. Under 100 matches by 12:00: report the count and do not switch. Proves UC6. Model: gemini-pro-orchestrator-neon, the build. Estimate: 45m. Risk: R2 because it removes the trust path. Lands: main.
 
 **Gates**
 
 - **G4 Sender trust.** A known parent is marked above; an unknown sender, a faked name and a copied stamp are not, 0 wrong on the last code commit. Baseline: option B's tests (unconfirmed; step 1 reads them). Source: the daemon tests.
 
-**Failures.** The chain from socket to pane does not hold for a session: it stays unverified, never trusted by name. A disagreement between hive and daemon marks: fix before step 4.
+- **G5 Agreement.** Hive and daemon name the same sender for at least 100 consecutive live messages, covering every live session and both `hive_send` and native sends, 0 mismatches, and the spoof cases (wrong pid, fake name, unknown sender) are all refused, before step 4. A mismatch restarts the count. Baseline: 0 messages compared, 2026-12-18. Source: the daemon's audit log. Recorded messages are replayed through both first where their data allows (unconfirmed: a dead sender's pid may no longer resolve; step 1 reads it).
+
+**Failures.** The chain from socket to pane does not hold for a session: it stays unverified, never trusted by name. A disagreement between hive and daemon marks: fix, and the count restarts.
 
 **Coverage.** Daemon tests for the registry and verify; the hook's existing tests for wrapping.
 

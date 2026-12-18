@@ -6,6 +6,8 @@ Where the run is. The master plan holds the facts, this file holds the state, an
 
 **Now (2026-12-18 01:43 UTC):** step 1 done (guard is possible); step 2 building on agy; hive retirement added as plan 2
 
+Watched: 2026-12-18 01:43 UTC
+
 Times in this file come from the clock: `progress.py loopkit-a2a now|log|approve|view|watch|dispatch|report`.
 
 ## Waiting on the owner
@@ -27,12 +29,12 @@ Times in this file come from the clock: `progress.py loopkit-a2a now|log|approve
 | 3. agy backend and guard | 2 | 1h 30m |
 | 4. Claude backend | 3 | 1h |
 | 5. Client, skill and live smoke | 4 | 1h |
-| Plan 2 step 1. Registry and sender check | 5 | 1h 30m |
+| Plan 2 step 1. Registry and sender check | 1.2 | 1h 30m |
 | Plan 2 step 2. Send and list | 2.1 | 1h 30m |
 | Plan 2 step 3. Rule and skills | 2.2 | 1h |
-| Plan 2 step 4. Switch the hive off | 2.3, one day of both, the start rule | 45m |
+| Plan 2 step 4. Switch the hive off | 2.3, G5 (100 live matches), the daemon running | 45m |
 
-- Plan 2 ETA: 2026-12-19 12:00 EST
+- Plan 2 ETA: 2026-12-18 12:00 EST
 
 ## Steps
 
@@ -52,6 +54,7 @@ A step is ticked only with its evidence file, `docs/plans/2026-12-18-loopkit-a2a
 - [ ] Plan 2 step 3: rule and skills
 - [ ] Plan 2 step 4: switch the hive off
 - [ ] G4 Sender trust
+- [ ] G5 Agreement
 
 ## Owner corrections
 
