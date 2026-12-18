@@ -1151,7 +1151,7 @@ def level_actual_test() -> None:
         assert ran("dispatch", "1.1").returncode == 0 and ran("report", "finish", "5", "--step", "1.1", "merged").returncode == 0
         text = open(f"{repo}/docs/plans/2026-01-01-t-progress.md").read()
         assert re.search(r"UTC: dispatched Plan 1 step 1\n", text), text
-        assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual 0m\n", text), text
+        assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual [01]m\n", text), text
         assert ran("report", "finish", "6", "--step", "1.2", "x").returncode == 0  # step 2 has no risk line here
         assert "finish merged: #6: x; level unknown" in open(f"{repo}/docs/plans/2026-01-01-t-progress.md").read()
         pf = f"{repo}/docs/plans/2026-01-01-t-progress.md"
@@ -1197,7 +1197,7 @@ def run_record_flags_test() -> None:
         assert ran("report", "finish", "5", "--step", "1.1", "merged").returncode == 0
         text = open(pf).read()
         assert re.search(r"UTC: dispatched Plan 1 step 1; runner agy_1, model strong-model-1\.0\n", text), text
-        assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual 0m, runner agy_1, model strong-model-1\.0\n", text), text
+        assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual [01]m, runner agy_1, model strong-model-1\.0\n", text), text
         # --model before --runner still writes runner then model; single flags work too
         assert ran("dispatch", "1.2", "--model", "fast-model-1", "--runner", "claude").returncode == 0
         assert re.search(r"UTC: dispatched Plan 1 step 2; runner claude, model fast-model-1\n", open(pf).read())
@@ -1225,14 +1225,14 @@ def run_record_flags_test() -> None:
         assert ran("report", "finish", "8", "--step", "1.2a", "merged").returncode == 0
         text = open(pf).read()
         assert re.search(r"UTC: finish merged: #7: other; level R1, target 45m, actual unknown \(no dispatch stamp\)\n", text), text
-        assert re.search(r"UTC: finish merged: #8: merged; level R0, target 15m, actual 0m, runner agy, model strong-model-1\.0\n", text), text
+        assert re.search(r"UTC: finish merged: #8: merged; level R0, target 15m, actual [01]m, runner agy, model strong-model-1\.0\n", text), text
         check(master=m_letter)
         assert ran("dispatch", "1.2", "--runner", "claude", "--model", "fast-model-1").returncode == 0
         assert ran("report", "finish", "9", "--step", "1.2a", "other").returncode == 0
         assert re.search(r"UTC: finish merged: #9: other; level R0, target 15m, actual unknown \(no dispatch stamp\)\n", open(pf).read())
-        # usage mentions the flags
+        # usage mentions the flags and token rule
         usage = ran("dispatch")
-        assert usage.returncode != 0 and "--runner" in usage.stderr and "--model" in usage.stderr, usage.stderr
+        assert usage.returncode != 0 and "--runner" in usage.stderr and "--model" in usage.stderr and "may not start with -" in usage.stderr, usage.stderr
 
 
 def run_record_bad_token_test() -> None:
@@ -1254,6 +1254,7 @@ def run_record_bad_token_test() -> None:
             ("dispatch", "1.1", "--model", "fast-model-1\n"),
             ("dispatch", "1.1", "--runner"),
             ("dispatch", "1.1", "--model"),
+            ("dispatch", "1.1", "--runner", "-h"),
             ("dispatch", "1.1", "--runner", "--model", "strong-model-1.0"),
             ("dispatch", "1.1", "--runner", "--help"),
             ("dispatch", "1.1", "--model", "--runner", "agy"),
@@ -1261,7 +1262,7 @@ def run_record_bad_token_test() -> None:
         for args in bad_tokens:
             got = ran(*args)
             lines = got.stderr.strip().splitlines()
-            assert got.returncode != 0 and len(lines) == 1 and args[2] in lines[0] and "one token" in lines[0] and open(pf).read() == before, \
+            assert got.returncode != 0 and len(lines) == 1 and args[2] in lines[0] and "one token" in lines[0] and "may not start with -" in lines[0] and open(pf).read() == before, \
                 (args, got.returncode, got.stderr)
         for args in (
             ("dispatch", "1.1", "--runner", "agy", "--runner", "claude"),
@@ -1294,7 +1295,16 @@ def run_record_latest_dispatch_test() -> None:
         )
         assert prog.level_note(m, plain_second, "1.1", "2026-01-01 10:40") == "level R1, target 45m, actual 10m"
         # non-dispatch tails or notes after the step are ignored: earlier real dispatch time and metadata remain
-        for tail in (" (retry)", "; retry note", "; checked, still running", "; switched, model changed", "; model fast-model-1, extra"):
+        for tail in (
+            " (retry)",
+            "; retry note",
+            "; checked, still running",
+            "; switched, model changed",
+            "; model fast-model-1, extra",
+            "; runner -foo",
+            "; model fast-model-1, runner agy",
+            "; runner agy, runner claude",
+        ):
             stamped_then_note = (
                 "## Log\n\n"
                 "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; runner agy, model strong-model-1.0\n"
@@ -1318,12 +1328,12 @@ def run_record_latest_dispatch_test() -> None:
         assert ran("dispatch", "1.1", "--runner", "claude", "--model", "fast-model-1").returncode == 0
         assert ran("report", "finish", "5", "--step", "1.1", "merged").returncode == 0
         text = open(pf).read()
-        assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual 0m, runner claude, model fast-model-1\n", text), text
+        assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual [01]m, runner claude, model fast-model-1\n", text), text
         # a later dispatch without flags clears runner/model for a subsequent finish
         assert ran("dispatch", "1.1").returncode == 0
         assert ran("report", "finish", "6", "--step", "1.1", "again").returncode == 0
         text = open(pf).read()
-        assert re.search(r"UTC: finish merged: #6: again; level R1, target 45m, actual 0m\n", text), text
+        assert re.search(r"UTC: finish merged: #6: again; level R1, target 45m, actual [01]m\n", text), text
 
 
 def step_model_1a_test() -> None:

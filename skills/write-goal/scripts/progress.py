@@ -13,7 +13,7 @@
         Send the report to the parent too, with the host's message (e.g. ade send): this command only writes the line.
     python3 progress.py <slug> [<date>] dispatch <plan>.<step> [--runner <name>] [--model <id>]
                                                            stamp the Log "dispatched Plan <plan> step <step>" (with "; runner <name>, model <id>"
-                                                           when given) when a step starts; each value is one token of letters, digits, ., _ and -
+                                                           when given) when a step starts; each value is one token of letters, digits, ., _ and - (may not start with -)
     python3 progress.py <slug> [<date>] report finish <n> --step <plan>.<step> "<text>"
                                                            the finish line ends "; level R<n>, target <t>m, actual <a>m" (the level
                                                            from the step's Risk line, targets R0 15m, R1 45m, R2 120m, actual from
@@ -91,7 +91,7 @@ def report_body(rest: list[str]) -> str:
     return head + (f": {rest[0]}" if rest else "")
 
 
-TOKEN = re.compile(r"[A-Za-z0-9._-]+")
+TOKEN = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*")
 
 
 def dispatch_body(rest: list[str]) -> str:
@@ -109,10 +109,10 @@ def dispatch_body(rest: list[str]) -> str:
         if key in meta:
             sys.exit(f"duplicate {flag} on dispatch")
         if i + 1 >= len(rest) or rest[i + 1].startswith("-"):
-            sys.exit(f"{flag} needs one token of letters, digits, ., _ and -")
+            sys.exit(f"{flag} needs one token of letters, digits, ., _ and - (may not start with -)")
         val = rest[i + 1]
         if not TOKEN.fullmatch(val):
-            sys.exit(f"{flag} must be one token of letters, digits, ., _ and - (got {val!r})")
+            sys.exit(f"{flag} must be one token of letters, digits, ., _ and - (may not start with -, got {val!r})")
         meta[key] = val
         i += 2
     tail = ", ".join(f"{k} {meta[k]}" for k in ("runner", "model") if k in meta)
