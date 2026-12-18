@@ -132,7 +132,7 @@ def step_risk(master: str, plan: str, step: str) -> re.Match | None:
     return None
 
 
-EFFORT = (0, 14, 99)  # set at merge
+EFFORT = (0, 14, 92)  # since 0.14.92
 QUOTED = re.compile(r'"([^"\n]*)"|\u201c([^\u201c\u201d\n]*)\u201d')
 ESTIMATE = re.compile(r"\b(?:Budget|Estimate):[ \t]*(?:(\d+(?:\.\d+)?)[ \t]*h)?(?:[ \t]*(\d+)[ \t]*m)?")
 STEP_MAX, STEP_IDEAL, PLAN_MAX = 4 * 60, 60, 16 * 60  # minutes: legacy size rules before the effort release

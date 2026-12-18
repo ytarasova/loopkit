@@ -1,9 +1,0 @@
-Effort follows the ask and quality-at-speed rules across `write-goal`, `orchestrate`, `supervise` and `adopt`: goals quote the ask, estimate build hours and give each step a time budget with no size limit, preempt for the owner's ask, start first versions small, enforce one review and one fix round (always fixing open bug or security findings), keep the full local test suite in the loop within a `test_budget`, search earlier rulings before asking, report merged-and-live ETAs, and track per-goal build, review and wait hours in digests.
-
-| Change | Where |
-| --- | --- |
-| Replace fixed step/plan size caps, slow-gate skipping and two-round wording with effort-follows-the-ask (1–6), preemption, ETA wait-ratio check, small first PRs with branch dependents, `test_budget` (default 5m) and fast-test recipe, one loop per push / one per laptop / failing-files-only fix rounds, search earlier rulings first (7–12), and quality-at-speed rules (a–d) without increasing any file's line count. | `skills/write-goal/SKILL.md`, `skills/write-goal/references/tracking.md`, `skills/write-goal/templates/master.md`, `skills/write-goal/templates/progress.md`, `skills/write-goal/templates/brief.md`, `skills/write-goal/templates/report.md`, `skills/orchestrate/SKILL.md`, `skills/supervise/SKILL.md`, `skills/adopt/SKILL.md` |
-| Gate new goals (`EFFORT` version marker) in `check-goal.py` to require quoted asks in `## Asks` and a `Budget:` or `Estimate:` time budget per step without size limits, warn only on older goals, and add `effort_test` and seeded-fault gate coverage. | `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/test_goal_kit.py` |
-
-Upgrading: existing goals on earlier kit versions only warn on missing ask quotes or step time budgets; new goals must quote each ask and give every step a `Budget:` or `Estimate:` time budget.
-
