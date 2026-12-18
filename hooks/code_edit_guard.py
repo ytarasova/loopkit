@@ -41,8 +41,9 @@ def repo_config(top):
     """The repo's validated loopkit settings, or {} on any error."""
     try:
         import config  # the kit's own loader, as level.py reaches it
-        return config.load(top)
-    except (SystemExit, OSError, ValueError, KeyError, AttributeError):  # a bad config: defaults
+        cfg = config.load(top)
+        return cfg if isinstance(cfg, dict) else {}
+    except (SystemExit, Exception):  # any config error: defaults (fail closed)
         return {}
 
 
