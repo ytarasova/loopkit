@@ -15,8 +15,8 @@
 //            header line first in the text, and the receiver accepts it only as the first line, only when the engine
 //            says this plugin composed the message, and only when the registry holds that name with that session
 //            id; when the host's wrapper was stripped, the pid in its socket path is compared with the registry's pid
-//            for that name (a binding, not a proof: the host sets it, and a same-user process can speak as another's
-//            pid only by owning that process). The model reads the hive's own line, then the sender's words inside a block whose delimiter is a
+//            for that name (a binding, not a proof: the host sets that pid, and the hive trusts the host's field as it
+//            trusts the host's `origin.plugin`; no cryptography, the same-user ceiling below). The model reads the hive's own line, then the sender's words inside a block whose delimiter is a
 //            random code made for that message: nothing inside the block can pass as the hive's line.
 //
 // SECURITY CEILING. The level files and the registry are plain files any local process of the owner's user can
@@ -298,9 +298,12 @@ function relation(self: Identity, from: Entry, entries: Map<string, Entry>, file
 }
 
 // The host's one wrapper round a peer message: the open line at the very start, one "\n" and the close tag at the very
-// end. The open line has an exact shape that holds no quote or newline in any field, whatever the host does to
-// those in a name (a name outside loopkit's own session pattern is not stripped), so the sender cannot end the open
-// line early. The host escapes a close tag inside the sender's text, so an unescaped one in the middle means an odd
+// end. The open line must have an exact shape; the pattern is a SHAPE CHECK, not the defense: a name or mode outside
+// it (odd host titles included) is not stripped and fails closed to unknown. It does not stop a raw (unescaped) quote
+// or newline in `from-name` that the host passes through: such a name can end the open line early and promote a
+// forged header to the inner text's first line. What stops that is the PID BINDING in receipt: the forged header
+// still carries the attacker's own socket pid, which is not the registry's pid for the named sender, so it is
+// rejected. The host escapes a close tag inside the sender's text, so an unescaped one in the middle means an odd
 // shape: then nothing is stripped. Only the outermost wrapper, once. Of what the wrapper says only the socket pid is
 // used, and only to be compared with the registry's pid for the header's sender (see receipt).
 const WRAP_OPEN = /^<cross-session-message from="uds:\/tmp\/cc-socks\/([1-9][0-9]{0,9})\.sock" from-name="(?!\.\.?")[A-Za-z0-9 '._-]{1,64}" from-mode="[a-z][a-z-]{0,31}">\n/
@@ -317,7 +320,7 @@ function unwrap(text: string): { inner: string; pid: string } | undefined {
 // only when the hive accepted it.
 async function receipt($: EngineInterface, self: Identity, whole: string, plugin: string | undefined): Promise<string> {
   // a message without this plugin's stamp (a model's own send, another plugin's) is never checked
-  if (plugin !== $.plugin.name) return block(UNKNOWN, whole)
+  if (plugin === undefined || plugin !== $.plugin.name) return block(UNKNOWN, whole)
   // the host wraps a peer message before this hook sees it: the header is the first line of what is inside
   const wrapped = unwrap(whole)
   const text = wrapped?.inner ?? whole
@@ -333,8 +336,9 @@ async function receipt($: EngineInterface, self: Identity, whole: string, plugin
   const files = await levels($)
   const entries = await registry($, files)
   const from = okName(claim.from) ? entries.get(claim.from) : undefined
-  // a stripped wrapper's socket pid (set by the host to the sending session's own process) must be the registry's pid
-  const bound = wrapped === undefined || (/^[1-9][0-9]*$/.test(from?.pid ?? '') && wrapped.pid === from?.pid)
+  // THE DEFENSE against a forged open line: a stripped wrapper's socket pid (set by the host, trusted as `origin.plugin`
+  // is, no more) must be the registry's pid for the named sender; a forgery carries the attacker's own pid
+  const bound = wrapped === undefined || wrapped.pid === from?.pid
   if (from !== undefined && bound && from.session === claim.session && from.name !== self.name) {
     const how = relation(self, from, entries, files)
     const who = { parent: `your parent ${from.name} (${from.level})`, above: `${from.name} (${from.level}), above you`, child: `your child ${from.name} (${from.level})`, other: `${from.name} (${from.level}), not above you` }[how]
