@@ -4,17 +4,17 @@ Tracking: https://claude.ai/artifact/RFTh4A7NWcVX6wkyvF6oPs ETA: 2026-12-18 00:3
 
 Where the run is. The master plan holds the facts, this file holds the state, and the goal text carries neither.
 
-**Now (2026-12-18 01:21 UTC):** step 1 (diagnose agy over ACP) running on agy, ETA 21:05 EST
+**Now (2026-12-18 01:43 UTC):** step 1 done (guard is possible); step 2 building on agy; hive retirement added as plan 2
 
 Times in this file come from the clock: `progress.py loopkit-a2a now|log|approve|view|watch|dispatch|report`.
 
 ## Waiting on the owner
 
-- Nothing.
+- With the hive gone, sessions can only trust messages while the daemon runs, but you ruled it starts by hand only. Recommendation: let the first loopkit session start it. Until you answer: it stays by hand, and plan 2 step 4 (switch-off) waits.
 
 ## In flight
 
-- Step 1 diagnosis: branch `kit-a2a-1b`, this worktree, `agy-run --level review`, gemini-4-neon-xhigh, 45m.
+- Step 2 daemon shell: branch `kit-a2a-1b`, this worktree, `agy-run --level build`, gemini-pro-orchestrator-neon, started 20:32 EST, 30m.
 
 ## What is left
 
@@ -27,6 +27,12 @@ Times in this file come from the clock: `progress.py loopkit-a2a now|log|approve
 | 3. agy backend and guard | 2 | 1h 30m |
 | 4. Claude backend | 3 | 1h |
 | 5. Client, skill and live smoke | 4 | 1h |
+| Plan 2 step 1. Registry and sender check | 5 | 1h 30m |
+| Plan 2 step 2. Send and list | 2.1 | 1h 30m |
+| Plan 2 step 3. Rule and skills | 2.2 | 1h |
+| Plan 2 step 4. Switch the hive off | 2.3, one day of both, the start rule | 45m |
+
+- Plan 2 ETA: 2026-12-19 12:00 EST
 
 ## Steps
 
@@ -41,6 +47,11 @@ A step is ticked only with its evidence file, `docs/plans/2026-12-18-loopkit-a2a
 - [ ] G1 Refused callers
 - [ ] G2 Guard
 - [ ] G3 Cost of a task
+- [ ] Plan 2 step 1: registry and sender check
+- [ ] Plan 2 step 2: send and list
+- [ ] Plan 2 step 3: rule and skills
+- [ ] Plan 2 step 4: switch the hive off
+- [ ] G4 Sender trust
 
 ## Owner corrections
 

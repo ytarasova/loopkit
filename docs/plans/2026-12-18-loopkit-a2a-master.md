@@ -19,6 +19,7 @@ Issue: none (this repo names no tracker in its settings)
 | A5 | "- yes" (drive agy over ACP, a guard that sees and blocks each agy command, plus mid-run steering) | UC2, UC3 |
 | A6 | "3 - no api billing" | UC5 |
 | A7 | "also cant we use a2a for our agents here?" | UC1 |
+| A8 | "also, hive should be replaced with our a2a / acp solution!" | UC6 |
 
 ## Use cases
 
@@ -29,6 +30,7 @@ Issue: none (this repo names no tracker in its settings)
 | UC3 | agy asks to run a destructive command or write outside its folder; the daemon refuses it, and the audit log shows the request and the verdict | service |
 | UC4 | A session sends tasks async and waits once for all of them, so a batch costs one wake | cli |
 | UC5 | A caller with no token, a wrong token, a foreign Host, an Origin header, a folder outside the allowlist, a brief over the cap, or a Claude task while `ANTHROPIC_API_KEY` is set is refused, with a reason and an audit line | service |
+| UC6 | A session lists the other sessions and sends one a message with the hive gone: the daemon names the sender from its socket, pane and registration, delivery is native SendMessage, the receiver can tell a parent from a stranger, and every message is audited; an unknown or faked sender is not trusted | cli |
 
 ## Models
 
@@ -38,15 +40,17 @@ Orchestrator: Sonnet 5.5, because the owner ruled that orchestrators run on Sonn
 
 | # | Plan | Delivers | Deletes | Touches |
 | --- | --- | --- | --- | --- |
-| 1 | A2A subagent daemon | the daemon, its two backends, the client and the skill | nothing | `a2a/`, `scripts/a2a.py`, `skills/a2a/`, CI |
+| 1 | A2A subagent daemon | the daemon, its two backends, the client and the skill | nothing | `a2a_daemon/`, `scripts/a2a.py`, `skills/a2a/`, CI |
+| 2 | Retire the hive | the daemon as session registry, verified native messages, skills on the new tools | `hooks/hive.ts` and its two tools | `a2a_daemon/`, `hooks/`, `skills/` |
 
-Each step lands as its own PR to main. Each needs the one before. The daemon runs only when started by hand, so a merged step changes nothing until then.
+Each step lands as its own PR to main. Each needs the one before; plan 2 needs plan 1. The daemon runs only when started by hand, so a merged step of plan 1 changes nothing until then. The hive stays on until step 2.4.
 
 ## Decisions, answered
 
 | Decision | Answer the run uses |
 | --- | --- |
-| A2A between levels (L1, L2, L3) | Not in this goal: spec section 7 leaves it to phase 2, decided on phase 1's numbers. Sessions keep native messages |
+| A2A between levels (L1, L2, L3) | The daemon is the registry and verifies senders; delivery into a live session stays native SendMessage until inbound A2A into a live session is supported (Channels, general availability). Plan 2 |
+| Daemon down, with the hive gone | No message is trusted as binding: fail closed, and the sender's words are information only (run's ruling; the start rule is open, under Waiting on) |
 | agy protocol | `agy acp --stdio --process-per-session --sandbox`, without `--dangerously-skip-permissions`, so each tool call reaches the guard (owner, "- yes") |
 | If agy acp sends no permission request for a tool (step 1 finds it) | Stop before the backend, report to the parent as a blocker: the guard the owner approved would not exist |
 | API billing | Claude tasks refused while `ANTHROPIC_API_KEY` is set (owner, "3 - no api billing") |
@@ -87,3 +91,44 @@ Each step lands as its own PR to main. Each needs the one before. The daemon run
 **Rollback.** Revert the PR and stop the daemon. No data migration; files under `~/.loopkit/a2a/` stay.
 
 **Human steps.** None expected. `agy --login` only if the ACP server is not signed in.
+
+## Plan 2: Retire the hive
+
+**Measured facts (each with its source and when it was read, from `date -u`)**
+
+- The hive is `hooks/hive.ts` plus `skills/orchestrate/hive-rule.md` (agy probe of the repo, 2026-12-18 01:33 UTC).
+- Option B (trust a native message by its sender's socket, process, tmux pane and registered session) ships first as a separate loopkit PR; plan 2 moves that check into the daemon (the owner, 2026-12-18 01:28 UTC).
+
+**What the hive does today, and where it goes**
+
+| Today | Goes to |
+| --- | --- |
+| `hive_send`, `hive_list` | client `send-session` and `sessions`, same tool names until the skills move |
+| Session registry files, liveness by `kill -0` | the daemon's registry, one agent card per session |
+| Name, level, parent discovery | registration with the daemon, same sources (env, level files) |
+| Orca session id lookup | a field of the card |
+| Join on session start and each prompt; system prompt section | a small hook that registers and adds the rule text |
+| Message wrapping with a random code | stays in the small hook, on receive |
+| Sender marking: above, not above, unknown | the daemon's verify call (option B's chain) |
+| Ruling rule and exceptions list (`hive-rule.md`) | kept, reworded to name the daemon's mark |
+| Skills that name the hive (orchestrate, supervise, agy, write-goal) | updated in step 2.3 |
+| `[hive ` wake detection in `token-spend.py` | reads both stamps |
+
+**Steps**
+
+1. Registry: the daemon holds one agent card per session and verifies a sender by socket, process, pane and registration; audit of every message. Proves UC6. Model: gemini-pro-orchestrator-neon, the build. Estimate: 1h 30m. Risk: R2 because it decides whose words bind a session. Lands: main.
+2. Send and list: `a2a.py sessions` and `a2a.py send-session` stamp a native message the receiver can verify. Proves UC6. Model: gemini-pro-orchestrator-neon, the build. Estimate: 1h 30m. Risk: R2 because it marks the sender. Lands: main.
+3. Rule, wrapping and skills move to the daemon's mark. Proves UC6. Model: gemini-pro-orchestrator-neon, the build. Estimate: 1h. Risk: R2 because it is the ruling rule. Lands: main.
+4. Switch off: delete `hooks/hive.ts`, after one full day of both running with no disagreement in the audit log, or sooner on the owner's word. Proves UC6. Model: gemini-pro-orchestrator-neon, the build. Estimate: 45m. Risk: R2 because it removes the trust path. Lands: main.
+
+**Gates**
+
+- **G4 Sender trust.** A known parent is marked above; an unknown sender, a faked name and a copied stamp are not, 0 wrong on the last code commit. Baseline: option B's tests (unconfirmed; step 1 reads them). Source: the daemon tests.
+
+**Failures.** The chain from socket to pane does not hold for a session: it stays unverified, never trusted by name. A disagreement between hive and daemon marks: fix before step 4.
+
+**Coverage.** Daemon tests for the registry and verify; the hook's existing tests for wrapping.
+
+**Rollback.** Revert the step's PR; until step 4 the hive is still loaded.
+
+**Human steps.** How the daemon starts once messages depend on it (Waiting on).
