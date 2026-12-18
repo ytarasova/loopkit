@@ -2,9 +2,12 @@
 
     python3 token-spend.py [--projects-dir DIR] [--match TEXT] [--days N] [--merged N] [--json]
 
-Reads `<projects-dir>/<project>/<session>.jsonl` and `<session>/subagents/*.jsonl` for each project folder whose name
-holds --match (default "loopkit", in ~/.claude/projects), counting the assistant rows of the last --days (default 7).
-One task is the assistant rows from a triggering user row to the next user row that is not a tool result; its class:
+Reads `<projects-dir>/<project>/<session>.jsonl` and `<session>/subagents/*.jsonl` (projects-dir: ~/.claude/projects) for
+the project folders of the current repo and its worktrees, or with --match each folder whose name holds it, counting the
+assistant rows of the last --days (default 7). Each response's usage counts once per message.id across all files;
+`<synthetic>` and zero-usage rows are skipped.
+One task is the assistant rows from a triggering user row to the next; a tool result, a compact summary, local command
+output and a meta row (other than a peer's) trigger none. Its class:
   human         the owner typed the trigger (origin kind human)
   wake          the trigger is a message from another session (`<cross-session-message`, or a line starting `[hive `)
   notification  the trigger holds `<task-notification`
@@ -25,6 +28,7 @@ import os
 import re
 import statistics
 import subprocess
+import sys
 
 # USD per million tokens (input, output, cache-read share of input). Fable, opus, sonnet base prices: skills/write-goal/models.md
 # line 7. Haiku 5.5 and the cache-read shares: platform.claude.com/docs/en/models/haiku-5-5/overview, read 2026-12-17.
@@ -36,6 +40,12 @@ PRICES = {
     "haiku": (0.10, 0.50, 0.10),
 }
 CLASSES = ("human", "wake", "notification", "other", "subagent")
+FIELDS = (
+    "input_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+    "output_tokens",
+)
 AGY = re.compile(r"\bagy\b")
 
 
@@ -64,15 +74,28 @@ def dollars(usage: dict, model: str, unpriced: list) -> float:
     ) / 1e6
 
 
+def text_of(row: dict) -> str:
+    content = (row.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return content
+    return " ".join(b.get("text", "") for b in content or [] if isinstance(b, dict))
+
+
+def starts_task(row: dict) -> bool:
+    """A user row that triggers a task: no tool result, compact summary, local command output or meta row (a peer's is)."""
+    if row.get("isCompactSummary") or text_of(row).lstrip().startswith(
+        "<local-command"
+    ):
+        return False
+    if row.get("isMeta") and (row.get("origin") or {}).get("kind") != "peer":
+        return False
+    return not is_tool_result(row)
+
+
 def trigger_class(row: dict) -> str:
     if (row.get("origin") or {}).get("kind") == "human":
         return "human"
-    content = (row.get("message") or {}).get("content")
-    text = (
-        content
-        if isinstance(content, str)
-        else " ".join(b.get("text", "") for b in content or [] if isinstance(b, dict))
-    )
+    text = text_of(row)
     if "<cross-session-message" in text or re.search(r"^\[hive ", text, re.M):
         return "wake"
     return "notification" if "<task-notification" in text else "other"
@@ -90,9 +113,11 @@ def new_task(cls: str) -> dict:
 
 
 def read_file(
-    path: str, subagent: bool, since: datetime.datetime, unpriced: list
+    path: str, subagent: bool, since: datetime.datetime, responses: dict, calls: set
 ) -> tuple[list, int]:
-    """The tasks of one transcript with an assistant row in the window, and the lines that were not JSON rows."""
+    """The tasks of one transcript, and the lines that were not JSON rows. One API response spans several rows that
+    repeat its usage, and a resumed session copies them: `responses` (all files) holds each message.id once, with the
+    largest value of each usage field and the task that saw it first; `calls` holds the agy tool_use ids counted."""
     tasks, skipped, cur = [], 0, new_task("subagent" if subagent else "other")
     with open(path, errors="replace") as f:
         for line in f:
@@ -108,33 +133,53 @@ def read_file(
                 )
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue
-            if kind == "user" and not subagent and not is_tool_result(row):
+            if kind == "user" and not subagent and starts_task(row):
                 tasks.append(cur)
                 cur = new_task(trigger_class(row))
             elif kind == "assistant" and when >= since:
                 msg = row.get("message") or {}
                 u = msg.get("usage") or {}
-                cur["in"] += u.get("input_tokens", 0)
-                cur["cw"] += u.get("cache_creation_input_tokens", 0)
-                cur["cr"] += u.get("cache_read_input_tokens", 0)
-                cur["out"] += u.get("output_tokens", 0)
-                cur["usd"] += dollars(u, msg.get("model", ""), unpriced)
-                cur["seen"] = True
+                key = msg.get("id") or object()
+                if msg.get("model") != "<synthetic>" and any(u.get(k) for k in FIELDS):
+                    r = responses.setdefault(
+                        key, {"task": cur, "usage": {}, "model": msg.get("model", "")}
+                    )
+                    for k, v in u.items():
+                        if k in FIELDS:
+                            r["usage"][k] = max(v or 0, r["usage"].get(k, 0))
+                        elif k == "cache_creation" and v:
+                            cc = r["usage"].setdefault(k, {})
+                            for ck, cv in v.items():
+                                if isinstance(cv, int):
+                                    cc[ck] = max(cv, cc.get(ck, 0))
+                owner = responses[key]["task"] if key in responses else cur
                 for b in msg.get("content") or []:
                     if (
                         isinstance(b, dict)
                         and b.get("type") == "tool_use"
                         and b.get("name") == "Bash"
+                        and AGY.search(str((b.get("input") or {}).get("command", "")))
                     ):
-                        cur["agy"] += bool(
-                            AGY.search(str((b.get("input") or {}).get("command", "")))
-                        )
+                        call = b.get("id") or object()
+                        owner["agy"] += call not in calls
+                        calls.add(call)
     tasks.append(cur)
-    return [t for t in tasks if t.pop("seen", False)], skipped
+    return tasks, skipped
 
 
-def merged_prs(days: int) -> int | None:
-    since = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+def repo_projects(projects: str) -> list:
+    """The current repo's project folders, worktrees included. A folder is named for its path, punctuation as `-`."""
+    cmd = ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode:
+        sys.exit("not in a git repository: run it in the repo, or pass --match")
+    enc = re.sub(r"[^A-Za-z0-9]", "-", os.path.dirname(r.stdout.strip()))
+    trees = (enc + "-worktrees-", enc + "--claude-worktrees-")
+    names = os.listdir(projects) if os.path.isdir(projects) else []
+    return [os.path.join(projects, n) for n in names if n == enc or n.startswith(trees)]
+
+
+def merged_prs(since: datetime.datetime) -> int | None:
     cmd = [
         "gh",
         "pr",
@@ -142,17 +187,18 @@ def merged_prs(days: int) -> int | None:
         "--state",
         "merged",
         "--search",
-        f"merged:>={since}",
+        f"merged:>={since.date().isoformat()}",  # by day; mergedAt then cuts at the tokens' instant
         "--json",
-        "number",
+        "mergedAt",
         "--limit",
         "1000",
     ]
     try:
-        return len(
-            json.loads(
-                subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
-            )
+        out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+        return sum(
+            datetime.datetime.fromisoformat(p["mergedAt"].replace("Z", "+00:00"))
+            >= since
+            for p in json.loads(out)
         )
     except (OSError, subprocess.CalledProcessError, ValueError):
         return None
@@ -168,7 +214,11 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("--projects-dir", default=os.path.expanduser("~/.claude/projects"))
-    ap.add_argument("--match", default="loopkit")
+    ap.add_argument(
+        "--match",
+        default=None,
+        help="project folders whose name holds this; default: the current repo's",
+    )
     ap.add_argument("--days", type=int, default=7)
     ap.add_argument(
         "--merged",
@@ -181,17 +231,31 @@ def main() -> None:
     since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
         days=args.days
     )
-    unpriced, skipped, tasks = [0], 0, []
-    for proj in sorted(glob.glob(os.path.join(args.projects_dir, f"*{args.match}*"))):
-        for path in sorted(glob.glob(os.path.join(proj, "*.jsonl"))):
-            t, s = read_file(path, False, since, unpriced)
-            tasks += t
-            skipped += s
-        for path in sorted(glob.glob(os.path.join(proj, "*", "subagents", "*.jsonl"))):
-            t, s = read_file(path, True, since, unpriced)
-            tasks += t
-            skipped += s
-    merged = args.merged if args.merged is not None else merged_prs(args.days)
+    unpriced, skipped, tasks, responses, seen_calls = [0], 0, [], {}, set()
+    projects = (
+        repo_projects(args.projects_dir)
+        if args.match is None
+        else glob.glob(os.path.join(args.projects_dir, f"*{args.match}*"))
+    )
+    for proj in sorted(projects):
+        for subagent, parts in (
+            (False, ("*.jsonl",)),
+            (True, ("*", "subagents", "*.jsonl")),
+        ):
+            for path in sorted(glob.glob(os.path.join(proj, *parts))):
+                t, s = read_file(path, subagent, since, responses, seen_calls)
+                tasks += t
+                skipped += s
+    for r in responses.values():
+        u, task = r["usage"], r["task"]
+        task["in"] += u.get("input_tokens", 0)
+        task["cw"] += u.get("cache_creation_input_tokens", 0)
+        task["cr"] += u.get("cache_read_input_tokens", 0)
+        task["out"] += u.get("output_tokens", 0)
+        task["usd"] += dollars(u, r["model"], unpriced)
+        task["seen"] = True
+    tasks = [t for t in tasks if t.get("seen")]
+    merged = args.merged if args.merged is not None else merged_prs(since)
     rows = {}
     for c in CLASSES:
         ts = [t for t in tasks if t["class"] == c]
@@ -244,7 +308,7 @@ def main() -> None:
     )
     if out["unpriced_rows"]:
         print(
-            f"unpriced: {out['unpriced_rows']} rows of an unknown model, priced as opus"
+            f"unpriced: {out['unpriced_rows']} responses of an unknown model, priced as opus"
         )
     if skipped:
         print(f"skipped lines: {skipped} (not JSON rows)")
