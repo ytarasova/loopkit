@@ -305,7 +305,7 @@ def risk_pr_test() -> None:
         at(extra={"a\rb.sh": "x\n"})
         assert "changes src/a\rb.sh, which matches" in chk("Risk: R0 because x", quick, {"risk_r2": ["src/a\rb.sh"]})
         # R2 names opus or fable in its Review
-        assert "naming opus or fable" in chk("Risk: R2 because x", base.replace("opus", "sonnet"))
+        assert "naming opus, fable or gemini-4-neon-xhigh" in chk("Risk: R2 because x", base.replace("opus", "sonnet"))
         assert chk("Risk: R2 because x", base.replace("opus", "fable")).strip() == "ok"
         # a PR: the head and its base are fetched and diffed; an unfetchable one fails, never passes
         head = at(ops_sh=sh.replace("echo a", "echo A"))
@@ -2010,7 +2010,7 @@ def pr_body_ci_shape_test() -> None:
         assert "Checks has no line for the final pass" in pr(CI_BODY.replace("- final pass: cross-checked, clean\n", ""))
         assert "Checks has no line for an outside review" in pr(CI_BODY.replace("- outside review, by a fresh opus context: clean\n", ""))
         assert "the Outside review line names no model" in pr(CI_BODY.replace("by a fresh opus context", "by a fresh context"))
-        assert "needs a Checks line naming opus or fable" in pr(CI_BODY.replace("Risk: R1", "Risk: R2").replace("opus", "sonnet"))
+        assert "needs a Checks line naming opus, fable or gemini-4-neon-xhigh" in pr(CI_BODY.replace("Risk: R1", "Risk: R2").replace("opus", "sonnet"))
         assert pr(CI_BODY.replace("Risk: R1", "Risk: R2")).strip() == "ok"
         one = CI_BODY.split("## Checks")[0] + "## Checks\n\n- simplify: nothing to cut here\n"
         assert cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay) == [], cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay)
@@ -2056,6 +2056,33 @@ def pr_body_ci_shape_test() -> None:
                 json.dump({"pr_body": bad}, f)
             said = run("check-pr.py", "body.md", cwd=tmp)
             assert said.returncode != 0 and "pr_body must be" in said.stderr, (bad, said.stderr)
+
+
+def gemini_reviewer_test() -> None:
+    """gemini-4-neon-xhigh, and no other gemini, can review (Review, Self-review, Owner read) at every risk; R2 needs an opus, a fable or it."""
+    cpr = importlib.import_module("check-pr")
+    lay = {**cpr.PR_BODY, **CI_SHAPE}
+
+    def probs(body: str, **kw) -> list[str]:
+        return cpr.problems(body, [], {}, ["tests", "lint"], lay=lay, **kw)
+    low, high = "gemini-4-neon-low", "gemini-4-neon-xhigh"
+    # R1 (R0 takes the same own-review path; its body has no Review section here): exactly gemini-4-neon-xhigh, nothing else
+    for risk in ("R1", "R2"):
+        assert probs(CI_BODY.replace("opus", high), risk=risk) == [], risk
+        for bad in ("gemini", "gemini-cli", "gemini-4-hydrogen-xhigh", "gemini-4-neon", "gemini-4-neon-low", "gemini-4-neon-medium",
+                    "gemini-4-neon-high", "gemini-4-neon-xhigh-low", "gemini-4-neon-xhigh/low", "gemini-4-neon-xhigh:low"):
+            assert any("names no model" in x for x in probs(CI_BODY.replace("opus", bad), risk=risk)), (risk, bad)
+    # R2: opus, fable and gemini-4-neon-xhigh pass; sonnet, other levels and any other gemini do not
+    for ok in ("opus", "fable", high):
+        assert probs(CI_BODY.replace("opus", ok), risk="R2") == [], ok
+    for bad in ("sonnet", low, "gemini-4-neon-high", "gemini-4-neon-xhigh-x", "gemini-4-neon-xhigh/low", "gemini-4-neon-xhigh:low", "gemini-4-neon-xhigh.5", "gemini-4-hydrogen-xhigh"):
+        assert any("naming opus, fable or gemini-4-neon-xhigh" in x for x in probs(CI_BODY.replace("opus", bad), risk="R2")), bad
+    # a step's Owner read line accepts a gemini model; none is still refused
+    step = CI_BODY.split("\n\n", 1)[1].replace(CI_BODY[CI_BODY.index("## Release notes"):CI_BODY.index("## Proof")], "")
+    read = "- Owner read, by a fresh {} context: nothing the owner would object to\n" + LIVE_LINES
+    assert not any("Owner read" in x for x in probs(step + read.format(high), step=True))
+    assert any("Owner read line names no model" in x for x in probs(step + read.format(low), step=True))
+    assert any("Owner read line names no model" in x for x in probs(step + read.format("gemini"), step=True))
 
 
 def closed_test() -> None:
