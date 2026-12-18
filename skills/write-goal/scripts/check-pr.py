@@ -134,7 +134,7 @@ _PLACEHOLDER = (r"(?!(?:x+|X+|\*+|\.+|<[^>\s]{0,64}>|\[?redacted\]?|\$\{?\w+\}?)
 # A keyword's value counts only when it mixes letters and digits, as real secrets do ("hunter2..."), so test names,
 # resource names ("app-db-credentials-prod") and calls ("make_test_token()") pass.
 _MIXED = r"(?=[^\s\"'<>]{0,256}\d)(?=[^\s\"'<>]{0,256}[A-Za-z])"  # bounded: the scan stays linear on large bodies
-NOT_MORE = r"(?![\w./:-])"  # the token ends here: no "-x", "/low", ":low" or ".5" after it
+NOT_MORE = r"(?![\w/:-]|\.\w)"  # the token ends here: no "-x", "/low", ":low" or ".5" after it; a full stop may follow
 GEMINI = rf"gemini-4-neon-xhigh{NOT_MORE}"  # the only gemini model that reviews (the owner's ruling), at every risk level
 ANY_MODEL = rf"\b(?:haiku|sonnet|opus|fable)\b|\b{GEMINI}"
 R2_MODEL = rf"\b(?:opus|fable)\b|\b{GEMINI}"

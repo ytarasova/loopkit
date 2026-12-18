@@ -40,6 +40,16 @@ final, ux or security) and the whole step before its `Model:` names no second bu
 Fable is for the orchestrator. A step that needs it is a step the plan has not split or specified yet; split it, or write
 the design down first.
 
+A step's `Model:` line may also name one of exactly five gemini models, as a whole token (`check-goal.py` refuses any other
+gemini name or level, and `gemini-cli`):
+
+| Gemini model | Role |
+| --- | --- |
+| `gemini-pro-orchestrator-neon` | the orchestrator |
+| `gemini-4-neon-high`, `gemini-4-hydrogen-high` | builds, for simple tasks |
+| `gemini-4-neon-xhigh` | reviews |
+| `gemini-4-hydrogen-low` | probes |
+
 ## Reviewers and escalation
 
 - A reviewer runs on at least the implementer's model, and on opus for a high-risk path (auth, data, money, migrations,

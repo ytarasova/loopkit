@@ -80,7 +80,10 @@ EM_DASH = "\u2014"
 STEP_PREFIX = re.compile(r"^(?:(?:fresh-context|whole-\w+|final|ux|security)\s+)*", re.I)
 NOT_BUILD = re.compile(r"^(?:design|review|diagnose|diagnosis|orchestrate)\b", re.I)
 BUILDS = re.compile(r"^\w+\s+fixes\b|(?:[,;:.]|\band\b|\bthen\b)\s*(?:then\s+)?(?:fix(?!es)|build|implement|port)\w*\b", re.I)
-BIG_MODEL = re.compile(r"\bModel:\s*(?:[a-z]+-)?(opus|fable)\b", re.I)
+# A step's Model line: a Claude name, or exactly one of five gemini names as a whole token (no `\w / : -` or `.\w` after it, so a full stop ends it).
+STEP_MODEL = (r"\bModel:\s*(?:(?:haiku|sonnet|opus)\b|(?:gemini-pro-orchestrator-neon|gemini-4-neon-high|gemini-4-neon-xhigh"
+              r"|gemini-4-hydrogen-high|gemini-4-hydrogen-low)(?![\w/:-]|\.\w))")
+BIG_MODEL = re.compile(r"\bModel:\s*(?:[a-z]+-)?(opus\b|fable\b|gemini-4-neon-xhigh(?![\w/:-]|\.\w))", re.I)
 
 
 def plan_steps(body: str) -> list[tuple[str, str]]:
@@ -365,8 +368,8 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         for head, body in plans.items():
             block = body.split("**Steps**", 1)[1].split("\n**", 1)[0] if "**Steps**" in body else ""
             for step in ([f"{m}. {t.split(chr(10))[0]}" for m, t in bold_steps(body)] if lands_1a else re.findall(r"^\d+\.\s[^\n]*", block, re.M)):
-                if not re.search(r"\bModel:\s*(haiku|sonnet|opus)\b", step, re.I):
-                    fails.append(f'"{head}" step names no model ("Model: haiku, sonnet or opus"): {step[:50]}')
+                if not re.search(STEP_MODEL, step, re.I):
+                    fails.append(f'"{head}" step names no model ("Model: haiku, sonnet, opus or one of the five gemini names in models.md"): {step[:50]}')
         for head, body in plans.items():
             n = re.match(r"Plan (\d+)", head)
             block = body.split("**Steps**", 1)[1].split("\n**", 1)[0] if "**Steps**" in body else ""
