@@ -19,6 +19,8 @@ sys.dont_write_bytecode = True  # before the imports below: a hook writes no fil
 
 import json  # noqa: E402
 import os  # noqa: E402
+import re  # noqa: E402
+import shlex  # noqa: E402
 import subprocess  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -28,6 +30,13 @@ TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 DEFAULT_SUBAGENT = "a sonnet subagent (haiku when mechanical)"
 DEFAULT_AGY_COMMAND = "agy --dangerously-skip-permissions"
 DEFAULT_AGY_MODEL = "<the step's model>"
+MAX_COMMAND_LEN = 256
+MAX_MODEL_LEN = 128
+CMD_TOKEN = re.compile(r"[A-Za-z0-9._/=:@+-]+")
+MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@/-]*")
+FORBIDDEN_FLAGS = ("-p", "--print", "--model")
+FORBIDDEN_PREFIXES = ("--print=", "--model=")
+NON_PRINTABLE = re.compile(r"[^\x20-\x7e]")
 REASON = ("loopkit: this {} session's main thread writes no code. The owner: \"can we make sure we don't use opus models "
           "for actual buildin\" and \"that should be part of loopkit\". Dispatch {} "
           "for this edit; plans, progress, evidence and page files are yours.")
@@ -40,8 +49,6 @@ def git(d, *args):
 
 def repo_settings(top):
     """The repo's loopkit settings (config.load()), or {} on any error."""
-    if not top:
-        return {}
     try:
         os.chdir(top)
         import config  # the kit's own loader, as level.py reaches it
@@ -84,22 +91,31 @@ def check_path(path):
     return any(rel.startswith(p + "/") for p in (plans_dir(cfg), "docs/superpowers/plans", ".claude/loopkit")), cfg
 
 
+def valid_command(raw):
+    """Return a normalized safe agy command string, or None when raw is not plainly valid."""
+    if not isinstance(raw, str) or len(raw) > MAX_COMMAND_LEN or NON_PRINTABLE.search(raw):
+        return None
+    try:
+        tokens = shlex.split(raw)
+    except ValueError:
+        return None
+    if not tokens or tokens[0].startswith("-"):
+        return None
+    if any(not CMD_TOKEN.fullmatch(t) or t in FORBIDDEN_FLAGS or t.startswith(FORBIDDEN_PREFIXES) for t in tokens):
+        return None
+    return " ".join(tokens)
+
+
 def dispatch_target(cfg):
     """Who the refusal tells an L2/L3 main thread to dispatch for a code edit."""
     if cfg.get("subagents") != "agy":
         return DEFAULT_SUBAGENT
-    if "subagent_command" in cfg:
-        raw_cmd = cfg["subagent_command"]
-        if not isinstance(raw_cmd, str):
-            return DEFAULT_SUBAGENT
-        cmd = raw_cmd.strip() or DEFAULT_AGY_COMMAND
-    else:
-        cmd = DEFAULT_AGY_COMMAND
-    if cmd.endswith(" -p"):
-        cmd = cmd[:-3].rstrip()
+    cmd = valid_command(cfg.get("subagent_command", DEFAULT_AGY_COMMAND))
+    if cmd is None:
+        return DEFAULT_SUBAGENT
     models = cfg.get("subagent_models")
     build = models.get("build") if isinstance(models, dict) else None
-    model = build.strip() if isinstance(build, str) and build.strip() else DEFAULT_AGY_MODEL
+    model = build if isinstance(build, str) and len(build) <= MAX_MODEL_LEN and MODEL_ID.fullmatch(build) else DEFAULT_AGY_MODEL
     return f"agy ({cmd} --model {model} -p)"
 
 
