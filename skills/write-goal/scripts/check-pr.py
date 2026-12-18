@@ -5,7 +5,7 @@
 A PR body (not a step's evidence file) carries "Risk: R0|R1|R2 because <reason>". R0 or R1 is refused when a changed
 file matches a `risk_r2` glob, or a line of a changed hunk (git diff -W: context and changed lines, so the
 whole enclosing function; never the @@ header, and the +/-/space prefix is stripped so `^` anchors work) matches a
-`risk_r2_diff` regex; a change to `.claude/loopkit.json` (the repo's own settings) is R2, built in (skipped for R1 with no lists when the diff cannot be read); R0 also
+`risk_r2_diff` regex (in a file matched by `not_code` or under plans_dir, only its changed lines count, not the context); a change to `.claude/loopkit.json` (the repo's own settings) is R2, built in (skipped for R1 with no lists when the diff cannot be read); R0 also
 above 50 changed lines, or when a changed file is not matched by `not_code` (nor under plans_dir): R0 is text and docs
 only. R0 needs no mutation result and
 one Review line; R1 may write "mutation: not-applicable, <why>"; R2's Review names opus or fable. The diff is HEAD against
@@ -553,11 +553,11 @@ def risk_level(body: str) -> tuple[str, list[str]]:
 UNQUOTE = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", '"': '"', "\\": "\\"}
 
 
-def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
-    """({path: changed lines (added plus removed)}, [(path, line)]): every context and changed line of every hunk (never
-    its @@ header; the +, - or space dropped, so `^` anchors work), so a change carries the whole function it sits in (git diff -W)."""
+def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str, bool]]]:
+    """({path: changed lines (added plus removed)}, [(path, line, changed)]): every context and changed line of every hunk
+    (never its @@ header; the +, - or space dropped, so `^` anchors work), so a change carries the whole function it sits in (git diff -W)."""
     counts: dict[str, int] = {}
-    lines: list[tuple[str, str]] = []
+    lines: list[tuple[str, str, bool]] = []
     path, hunk = "", False
     for ln in text.split("\n"):  # "\n" only: a lone "\r" is part of its line; one trailing "\r" (CRLF) is not
         ln = ln[:-1] if ln.endswith("\r") else ln
@@ -574,7 +574,7 @@ def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
             hunk = True
         elif hunk and ln[:1] in ("+", "-", " "):
             counts[path] += ln[0] in "+-"
-            lines.append((path, ln[1:]))
+            lines.append((path, ln[1:], ln[0] in "+-"))
     return counts, lines
 
 
@@ -625,14 +625,17 @@ def risk_problems(level: str, diff, cfg: dict) -> list[str]:
     # built in: a PR could drop a pattern from its own config and grade itself R1
     out += [f"{level} changes {f}, the repo's own settings: it is R2" for f in counts if f.lower() == ".claude/loopkit.json"]
     seen = set()
-    for f, text in lines:
+    plans = os.path.normpath(cfg["plans_dir"]) + "/"
+    texts = {f for f in counts if f.startswith(plans) or any(re.search(r, f) for r in cfg["not_code"])}  # text and docs files
+    for f, text, changed in lines:
+        if not changed and f in texts:
+            continue  # a docs file: its unchanged context lines (a whole section under -W) are not what the PR changed
         for rx in cfg["risk_r2_diff"]:
             if (f, rx) not in seen and re.search(rx, text):
                 seen.add((f, rx))
                 out.append(f'{level} changes {f}, whose hunk holds "{text.strip()[:80]}" matching risk_r2_diff "{rx}": it is R2')
     if level == "R0":  # text and docs only: the same not_code and plans_dir rule as stale()
-        plans = os.path.normpath(cfg["plans_dir"]) + "/"
-        code = [f for f in counts if not (f.startswith(plans) or any(re.search(r, f) for r in cfg["not_code"]))]
+        code = [f for f in counts if f not in texts]
         if code:
             out.append(f"R0 is text and docs only (files matched by not_code): {code[0]} is not; claim R1 or R2" + (f" and {len(code) - 1} more" if len(code) > 1 else ""))
     if level == "R0" and sum(counts.values()) > 50:
