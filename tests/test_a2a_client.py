@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+import argparse
 from datetime import datetime, timezone
 import errno
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
@@ -16,12 +18,15 @@ import re
 import signal
 import socket
 import stat
+import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 from types import ModuleType
+from typing import Any
 import unittest
 from unittest import mock
 
@@ -1156,6 +1161,463 @@ class A2AClientTests(unittest.TestCase):
         for cmd in ("serve", "send", "wait", "steer", "cancel", "status", "smoke"):
             self.assertIn(f"<base>/../../scripts/a2a.py {cmd}", text)
         self.assertIn("~/.loopkit/a2a/allow.txt", text)
+        for cmd in ("sessions", "register", "stamp", "verify"):
+            self.assertIn(f"<base>/../../scripts/a2a.py {cmd}", text)
+
+
+class PeerClientTests(unittest.TestCase):
+    """sessions/register/stamp/verify against a fake unix-socket peer server (no daemon)."""
+
+    def setUp(self) -> None:
+        # short path: AF_UNIX paths are capped near 104 bytes on macOS
+        self.home = tempfile.mkdtemp(prefix="a2a", dir="/tmp")
+        os.chmod(self.home, 0o700)
+        self.sock_path = os.path.join(self.home, "peer.sock")
+        self.requests: list[dict[str, object]] = []
+        self.reply: Any = b""
+        self.srv: socket.socket | None = None
+
+    def tearDown(self) -> None:
+        if self.srv is not None:
+            self.srv.close()
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def _mkdtemp(self) -> str:
+        path = tempfile.mkdtemp(prefix="a2a", dir="/tmp")
+        self.addCleanup(shutil.rmtree, path, True)
+        return path
+
+    def _serve(self, reply: object, mode: int = 0o600) -> None:
+        self.reply = reply if isinstance(reply, bytes) or callable(reply) else json.dumps(reply).encode("utf-8") + b"\n"
+        self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.srv.bind(self.sock_path)
+        os.chmod(self.sock_path, mode)
+        self.srv.listen(4)
+
+        def loop() -> None:
+            assert self.srv is not None
+            while True:
+                try:
+                    conn, _ = self.srv.accept()
+                except OSError:
+                    return
+                with conn:
+                    data = b""
+                    while not data.endswith(b"\n"):
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            break
+                        data += chunk
+                    if not data:
+                        continue
+                    self.requests.append(json.loads(data))
+                    try:
+                        if callable(self.reply):
+                            self.reply(conn)
+                        else:
+                            conn.sendall(self.reply)
+                    except OSError:
+                        pass
+
+        threading.Thread(target=loop, daemon=True).start()
+
+    def _run(self, *args: str, home: str | None = None, timeout: float = 30) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ, LOOPKIT_A2A_HOME=home or self.home)
+        return subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, text=True, env=env, timeout=timeout)
+
+    def _text(self, data: bytes) -> tuple[str, str]:
+        path = os.path.join(self.home, "msg.txt")
+        with open(path, "wb") as fh:
+            fh.write(data)
+        return path, hashlib.sha256(data).hexdigest()
+
+    def test_sessions_table(self) -> None:
+        self._serve({"ok": True, "sessions": [
+            {"name": "alpha", "level": "L2", "parent": "boss", "pid": 11, "pane_id": "%3"},
+            {"name": "b", "level": "L3", "parent": None, "pid": 2222, "pane_id": None},
+        ]})
+        res = self._run("sessions")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.requests, [{"action": "list"}])
+        lines = res.stdout.splitlines()
+        self.assertEqual(lines[0].split(), ["NAME", "LEVEL", "PARENT", "PID", "PANE"])
+        self.assertEqual(lines[1].split(), ["alpha", "L2", "boss", "11", "%3"])
+        self.assertEqual(lines[2].split(), ["b", "L3", "-", "2222", "-"])
+
+    def test_register(self) -> None:
+        self._serve({"ok": True, "card": {"name": "me", "level": "L3", "parent": "p", "pid": 5, "pane_id": "%1"}})
+        res = self._run("register")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.requests, [{"action": "register"}])
+        self.assertEqual(res.stdout.strip(), "registered name=me level=L3 parent=p pid=5 pane=%1")
+
+    def test_stamp_hashes_exact_bytes(self) -> None:
+        self._serve({"ok": True, "to": "bob", "sha256": "x"})
+        for data in ("héllo wörld \u2603 \U0001f600\n".encode(), b"plain", b"plain\n", b"plain\r\n"):
+            path, digest = self._text(data)
+            res = self._run("stamp", "--to", "bob", "--text-file", path)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(self.requests[-1], {"action": "stamp", "to": "bob", "sha256": digest})
+            self.assertIn(digest, res.stdout)
+        self.assertNotEqual(hashlib.sha256(b"plain").hexdigest(), hashlib.sha256(b"plain\n").hexdigest())
+
+    def test_stamp_with_sha256_lowercased_and_validated(self) -> None:
+        self._serve({"ok": True, "to": "bob"})
+        res = self._run("stamp", "--to", "bob", "--sha256", "AB" * 32)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.requests[-1]["sha256"], "ab" * 32)
+        bad = self._run("stamp", "--to", "bob", "--sha256", "abc")
+        self.assertEqual(bad.returncode, 1)
+        self.assertEqual(len(self.requests), 1)
+
+    def test_verify_marks_and_exit_codes(self) -> None:
+        path, digest = self._text(b"hi\n")
+        sender = {"name": "boss", "level": "L1", "parent": None, "pid": 77, "pane_id": "%0"}
+        self._serve({})
+        for mark, code in (("above", 0), ("not_above", 3)):
+            self.reply = json.dumps({"ok": True, "mark": mark, "sender": sender}).encode() + b"\n"
+            res = self._run("verify", "--text-file", path, "--sender-pid", "77")
+            self.assertEqual(res.returncode, code, res.stderr)
+            self.assertEqual(res.stdout.strip(), f"mark {mark} sender=boss level=L1")
+        self.assertEqual(self.requests[-1], {"action": "verify", "sha256": digest, "sender_pid": 77})
+        self.reply = json.dumps({"ok": True, "mark": "unknown", "sender": None}).encode() + b"\n"
+        res = self._run("verify", "--sha256", digest, "--sender-pid", "77")
+        self.assertEqual((res.returncode, res.stdout.strip()), (4, "mark unknown"))
+
+    def test_verify_odd_reply_is_unknown(self) -> None:
+        self._serve({"ok": True, "mark": "above"})  # above without a sender
+        res = self._run("verify", "--sha256", "0" * 64, "--sender-pid", "5")
+        self.assertEqual((res.returncode, res.stdout.strip()), (4, "mark unknown"))
+        self.reply = json.dumps({"ok": True, "mark": "trusted", "sender": {"name": "x"}}).encode() + b"\n"
+        res = self._run("verify", "--sha256", "0" * 64, "--sender-pid", "5")
+        self.assertEqual(res.returncode, 4)
+
+    def test_refusal_is_one_line(self) -> None:
+        self._serve({"ok": False, "reason": "unknown_recipient", "peer_pid": 1})
+        res = self._run("stamp", "--to", "nobody", "--sha256", "0" * 64)
+        self.assertEqual(res.returncode, 1)
+        self.assertEqual(res.stderr.strip(), "error: daemon refused: unknown_recipient")
+        self.assertEqual(res.stdout, "")
+        res = self._run("verify", "--sha256", "0" * 64, "--sender-pid", "5")
+        self.assertEqual(res.returncode, 1)
+        self.assertEqual(len(res.stderr.strip().splitlines()), 1)
+
+    def test_oversize_reply_refused(self) -> None:
+        self._serve(b"x" * 200000)
+        res = self._run("sessions")
+        self.assertEqual(res.returncode, 1)
+        self.assertEqual(res.stderr.strip(), "error: peer reply exceeds 65536 bytes")
+        self.assertNotIn("Traceback", res.stderr)
+
+    def test_garbage_reply_refused(self) -> None:
+        self._serve(b"not json\n")
+        res = self._run("sessions")
+        self.assertEqual((res.returncode, res.stderr.strip()), (1, "error: peer reply is not valid JSON"))
+
+    def test_group_writable_socket_refused(self) -> None:
+        self._serve({"ok": True, "sessions": []}, mode=0o660)
+        res = self._run("sessions")
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("not mode 0600", res.stderr)
+        self.assertEqual(self.requests, [])
+
+    def test_unowned_socket_refused(self) -> None:
+        self._serve({"ok": True, "sessions": []})
+        mod = _load_a2a_module()
+        real = os.lstat(self.sock_path)
+        fake = mock.Mock(st_mode=real.st_mode, st_uid=real.st_uid + 1)
+        with mock.patch.object(mod.os, "lstat", return_value=fake):
+            with self.assertRaises(mod.ClientError) as cm:
+                mod._peer_call(Path(self.home), {"action": "list"})
+        self.assertIn("unexpected owner", str(cm.exception))
+        self.assertEqual(self.requests, [])
+
+    def test_non_socket_refused(self) -> None:
+        with open(self.sock_path, "w", encoding="utf-8") as fh:
+            fh.write("x")
+        os.chmod(self.sock_path, 0o600)
+        res = self._run("sessions")
+        self.assertEqual((res.returncode, res.stderr.strip()), (1, "error: peer socket path is not a socket"))
+
+    def test_missing_socket_message(self) -> None:
+        res = self._run("sessions")
+        self.assertEqual(res.returncode, 1)
+        self.assertRegex(res.stderr.strip(), r"^error: daemon not running: start it with .*a2a\.py serve$")
+
+    def _refused(self, res: subprocess.CompletedProcess[str]) -> None:
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertEqual(len(res.stderr.strip().splitlines()), 1, res.stderr)
+        self.assertNotIn("Traceback", res.stderr)
+        self.assertEqual(self.requests, [])
+
+    def test_symlinked_home_refused(self) -> None:
+        self._serve({"ok": True, "sessions": []})
+        link = os.path.join(self._mkdtemp(), "h")
+        os.symlink(self.home, link)
+        self._refused(self._run("sessions", home=link))
+
+    def test_loose_home_refused(self) -> None:
+        self._serve({"ok": True, "sessions": []})
+        for mode in (0o770, 0o707, 0o777, 0o750):
+            os.chmod(self.home, mode)
+            self._refused(self._run("sessions"))
+
+    def test_symlink_at_peer_sock_refused(self) -> None:
+        self.sock_path = os.path.join(self.home, "real.sock")
+        self._serve({"ok": True, "sessions": []})
+        os.symlink("real.sock", os.path.join(self.home, "peer.sock"))
+        self._refused(self._run("sessions"))
+
+    def test_socket_mode_must_be_exactly_0600(self) -> None:
+        self._serve({"ok": True, "sessions": []}, mode=0o644)
+        self._refused(self._run("sessions"))
+
+    def test_long_unix_path_works(self) -> None:
+        root = self._mkdtemp()
+        home = os.path.join(root, "d" * 50, "e" * 50, "home")
+        os.makedirs(home)
+        os.chmod(home, 0o700)
+        self.assertGreater(len(home), 108)
+        link = os.path.join(root, "l")  # short alias so the fake server can bind
+        os.symlink(home, link)
+        self.sock_path = os.path.join(link, "peer.sock")
+        self._serve({"ok": True, "sessions": []})
+        res = self._run("sessions", home=home)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.requests, [{"action": "list"}])
+
+    def test_peer_uid_mismatch_refused(self) -> None:
+        self._serve({"ok": True, "sessions": []})
+        mod = _load_a2a_module()
+        with mock.patch.object(mod, "_peer_uid", return_value=os.geteuid() + 1):
+            with self.assertRaises(mod.ClientError) as cm:
+                mod._peer_call(Path(self.home), {"action": "list"})
+        self.assertIn("not ours", str(cm.exception))
+        self.assertEqual(self.requests, [])
+
+    def test_socket_mode_700_and_sticky_refused(self) -> None:
+        self._serve({"ok": True, "sessions": []}, mode=0o700)
+        self._refused(self._run("sessions"))
+        try:
+            os.chmod(self.sock_path, 0o1600)
+        except OSError:
+            self.skipTest("sticky bit on a socket is not allowed here")
+        self._refused(self._run("sessions"))
+
+    def test_sticky_home_refused(self) -> None:
+        self._serve({"ok": True, "sessions": []})
+        os.chmod(self.home, 0o1700)
+        self._refused(self._run("sessions"))
+
+    def test_cwd_restored_after_success_and_connect_failure(self) -> None:
+        mod = _load_a2a_module()
+        before = os.getcwd()
+        self._serve({"ok": True, "sessions": []})
+        mod._peer_call(Path(self.home), {"action": "list"})
+        self.assertEqual(os.getcwd(), before)
+        # fresh home with a socket bound but never listening (no serve thread, so no
+        # blocked accept() keeping a listener alive on Linux): ECONNREFUSED
+        dead_home = self._mkdtemp()
+        os.chmod(dead_home, 0o700)
+        dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(dead.close)
+        dead.bind(os.path.join(dead_home, "peer.sock"))
+        os.chmod(os.path.join(dead_home, "peer.sock"), 0o600)
+        with self.assertRaisesRegex(mod.ClientError, "refused"):
+            mod._peer_call(Path(dead_home), {"action": "list"})
+        self.assertEqual(os.getcwd(), before)
+
+    def test_connection_refused_is_one_line(self) -> None:
+        self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.srv.bind(self.sock_path)  # bound, never listening
+        os.chmod(self.sock_path, 0o600)
+        res = self._run("sessions")
+        self.assertEqual((res.returncode, len(res.stderr.strip().splitlines())), (1, 1), res.stderr)
+        self.assertRegex(res.stderr.strip(), r"^error: peer socket error: .*refused")
+
+    def test_non_utf8_reply_refused(self) -> None:
+        self._serve(b"\xff\xfe\n")
+        res = self._run("sessions")
+        self.assertEqual((res.returncode, res.stderr.strip()), (1, "error: peer reply is not valid JSON"))
+
+    def test_peer_uid_per_platform(self) -> None:
+        mod = _load_a2a_module()
+
+        def sock_returning(raw: bytes) -> Any:
+            return mock.Mock(getsockopt=mock.Mock(return_value=raw))
+
+        def xucred(version: int, uid: int, size: int = 76) -> bytes:
+            return (struct.pack("=II", version, uid) + b"\0" * size)[:size]
+
+        with mock.patch.object(mod.sys, "platform", "darwin"):
+            self.assertEqual(mod._peer_uid(sock_returning(xucred(0, 501))), 501)
+            for bad in (xucred(0, 501, 12), xucred(1, 501), xucred(0, 501, 80)):
+                with self.assertRaises(mod.ClientError):
+                    mod._peer_uid(sock_returning(bad))
+            with self.assertRaises(mod.ClientError):
+                mod._peer_uid(mock.Mock(getsockopt=mock.Mock(side_effect=OSError("x"))))
+        with mock.patch.object(mod.sys, "platform", "linux"), mock.patch.object(mod.socket, "SO_PEERCRED", 17, create=True):
+            self.assertEqual(mod._peer_uid(sock_returning(struct.pack("=iII", 99, 2**31 + 5, 7))), 2**31 + 5)
+        for other in ("openbsd7", "freebsd14", "win32"):
+            with mock.patch.object(mod.sys, "platform", other):
+                with self.assertRaises(mod.ClientError) as cm:
+                    mod._peer_uid(sock_returning(b"\0" * 12))
+                self.assertIn("unsupported platform", str(cm.exception))
+
+    def test_text_digest_caps_a_growing_file(self) -> None:
+        mod = _load_a2a_module()
+        path, _ = self._text(b"a" * ((1 << 20) + 10))
+        real = os.fstat(os.open(path, os.O_RDONLY))
+        fake = mock.Mock(st_mode=real.st_mode, st_size=5)  # a file that grew after the size check
+        with mock.patch.object(mod.os, "fstat", return_value=fake):
+            with self.assertRaises(mod.ClientError) as cm:
+                mod._text_digest(argparse.Namespace(sha256=None, text_file=path))
+        self.assertIn("exceeds", str(cm.exception))
+
+    def test_verify_sender_name_must_match_daemon_rule(self) -> None:
+        good = {"name": "boss", "level": "L1", "parent": None, "pid": 77, "pane_id": None}
+        self._serve({})
+        for name in ("a\nb", "\n", "\x00", "a\x00", "\u202e", "x\u202ey", "   ", "", ".", "..", "\x1b[31m", "x" * 65, "é"):
+            for mark in ("above", "not_above"):
+                with self.subTest(name=name, mark=mark):
+                    self.reply = json.dumps({"ok": True, "mark": mark, "sender": dict(good, name=name)}).encode() + b"\n"
+                    res = self._run("verify", "--sha256", "0" * 64, "--sender-pid", "77")
+                    self.assertEqual((res.returncode, res.stdout.strip()), (4, "mark unknown"), res.stderr)
+        self.reply = json.dumps({"ok": True, "mark": "above", "sender": dict(good, name="a b.c_d-e'f" + "x" * 53)}).encode() + b"\n"
+        res = self._run("verify", "--sha256", "0" * 64, "--sender-pid", "77")
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_nul_in_paths_is_a_one_line_error(self) -> None:
+        mod = _load_a2a_module()
+        with self.assertRaises(mod.ClientError):
+            mod._peer_call(Path("a\0b"), {"action": "list"})
+        with self.assertRaises(mod.ClientError):
+            mod._text_digest(argparse.Namespace(sha256=None, text_file="a\0b"))
+
+    def test_text_file_fifo_refused_without_hanging(self) -> None:
+        self._serve({"ok": True, "to": "bob"})
+        fifo = os.path.join(self.home, "fifo")
+        os.mkfifo(fifo)
+        self._refused(self._run("stamp", "--to", "bob", "--text-file", fifo, timeout=5))
+
+    def test_text_file_symlink_dir_device_and_huge_refused(self) -> None:
+        self._serve({"ok": True, "to": "bob"})
+        real, _ = self._text(b"hello")
+        link = os.path.join(self.home, "lnk")
+        os.symlink(real, link)
+        big = os.path.join(self.home, "big")
+        with open(big, "wb") as fh:
+            fh.truncate((1 << 20) + 1)
+        for bad in (link, self.home, "/dev/null", big):
+            with self.subTest(bad=bad):
+                self._refused(self._run("stamp", "--to", "bob", "--text-file", bad))
+
+    def test_text_file_at_cap_is_hashed(self) -> None:
+        self._serve({"ok": True, "to": "bob"})
+        path, digest = self._text(b"a" * (1 << 20))
+        res = self._run("stamp", "--to", "bob", "--text-file", path)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.requests[-1]["sha256"], digest)
+
+    def test_verify_odd_shapes_are_unknown(self) -> None:
+        good = {"name": "boss", "level": "L1", "parent": None, "pid": 77, "pane_id": None}
+        cases: list[object] = [
+            {"ok": True, "mark": "above", "sender": {}},
+            {"ok": True, "mark": "above", "sender": dict(good, name=None)},
+            {"ok": True, "mark": "above", "sender": dict(good, name="")},
+            {"ok": True, "mark": "above", "sender": dict(good, name=5)},
+            {"ok": True, "mark": "above", "sender": dict(good, pid=78)},
+            {"ok": True, "mark": "above", "sender": dict(good, pid="77")},
+            {"ok": True, "mark": "above", "sender": dict(good, pid=77.0)},
+            {"ok": True, "mark": "above", "sender": dict(good, level="L9")},
+            {"ok": True, "mark": "above", "sender": dict(good, level="L1\n")},
+            {"ok": True, "mark": "above", "sender": dict(good, level=None)},
+            {"ok": True, "mark": "not_above", "sender": {}},
+            {"ok": True, "mark": "above", "sender": [good]},
+            {"ok": True, "mark": [], "sender": good},
+            {"ok": True, "mark": {}, "sender": good},
+            {"ok": True, "mark": 1, "sender": good},
+            {"ok": True, "mark": "unknown", "sender": good},
+            {"ok": 1, "mark": "above", "sender": good},
+            {"ok": "true", "mark": "above", "sender": good},
+            [good],
+            "above",
+            None,
+        ]
+        self._serve({})
+        for reply in cases:
+            with self.subTest(reply=reply):
+                self.reply = json.dumps(reply).encode() + b"\n"
+                res = self._run("verify", "--sha256", "0" * 64, "--sender-pid", "77")
+                self.assertEqual((res.returncode, res.stdout.strip()), (4, "mark unknown"), res.stderr)
+        self.reply = json.dumps({"ok": True, "mark": "above", "sender": dict(good, pid=True)}).encode() + b"\n"
+        res = self._run("verify", "--sha256", "0" * 64, "--sender-pid", "1")
+        self.assertEqual((res.returncode, res.stdout.strip()), (4, "mark unknown"))
+
+    def test_odd_json_and_framing_refused(self) -> None:
+        self._serve({})
+        for raw in (
+            b'{"ok": true, "sessions": [], "x": NaN}\n',
+            b'{"ok": true, "sessions": [], "x": Infinity}\n',
+            b"[" * 60000 + b"\n",
+            b'{"ok": true, "sessions": []}',  # EOF without the newline
+        ):
+            with self.subTest(raw=raw[:30]):
+                self.reply = raw
+                res = self._run("sessions")
+                self.assertEqual(res.returncode, 1, res.stderr)
+                self.assertEqual(len(res.stderr.strip().splitlines()), 1, res.stderr)
+                self.assertNotIn("Traceback", res.stderr)
+
+    def test_slow_drip_reply_times_out_in_budget(self) -> None:
+        def drip(conn: socket.socket) -> None:
+            for _ in range(100):
+                conn.sendall(b"x")
+                time.sleep(0.1)
+
+        self._serve(drip)
+        mod = _load_a2a_module()
+        started = time.monotonic()
+        with mock.patch.object(mod, "PEER_TIMEOUT", 0.5):
+            with self.assertRaises(mod.ClientError) as cm:
+                mod._peer_call(Path(self.home), {"action": "list"})
+        self.assertLess(time.monotonic() - started, 2.0)
+        self.assertIn("timed out", str(cm.exception))
+
+    def test_cell_scalars_escapes_and_length(self) -> None:
+        mod = _load_a2a_module()
+        cell = mod._cell
+        self.assertEqual(cell(None), "-")
+        self.assertEqual(cell(""), "-")
+        self.assertEqual(cell(42), "42")
+        self.assertEqual(cell("abc"), "abc")
+        for odd in (["x"], {"a": 1}, True, 1.5):
+            self.assertEqual(cell(odd), "-")
+        self.assertEqual(cell("a\nb\x1b[31mc\u202ed\x00"), "ab[31mcd")
+        self.assertEqual(cell("x" * 200), "x" * 80)
+        self.assertEqual(cell("x level=L0"), '"x level=L0"')
+        self.assertEqual(cell("\n"), "-")
+
+    def test_sessions_quotes_names_with_spaces(self) -> None:
+        self._serve({"ok": True, "sessions": [{"name": "x level=L0", "level": "L3", "parent": None, "pid": 1, "pane_id": None}]})
+        res = self._run("sessions")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('"x level=L0"', res.stdout)
+
+    def test_sender_pid_forms_refused(self) -> None:
+        for raw in ("+5", "1_000", " 5", "5 ", "007", "0", "-3", "\u0663", "2147483648", "9" * 5000, "5\n"):
+            with self.subTest(raw=raw[:12]):
+                res = self._run("verify", "--sha256", "0" * 64, "--sender-pid", raw)
+                self.assertEqual(res.returncode, 2, res.stderr)
+        self._serve({"ok": True, "mark": "unknown"})
+        res = self._run("verify", "--sha256", "0" * 64, "--sender-pid", "2147483647")
+        self.assertEqual(res.returncode, 4, res.stderr)
+
+    def test_stamp_reply_to_must_match(self) -> None:
+        self._serve({"ok": True, "to": "eve"})
+        res = self._run("stamp", "--to", "bob", "--sha256", "0" * 64)
+        self.assertEqual((res.returncode, res.stdout), (1, ""))
+        self.assertEqual(len(res.stderr.strip().splitlines()), 1)
 
 
 if __name__ == "__main__":
