@@ -24,10 +24,10 @@ it, then CONSTITUTION.md and CLAUDE.md.
   a use case's proof; `check-pr.py` refuses a use case proven only by test-runner output.
 - Granted, in the owner's words: {{FILL: each permission with its command, e.g. "merge each PR with `gh pr merge --squash --admin` once its pre-merge checks pass, RFCs included", or "none"}}.
 - Subagents: Opus only for intake, goal drafting and design (R2 review: opus, fable or gemini-4-neon-xhigh); your own thread stays Claude, and never fork to
-  build. Workers (build, non-R2 review, probe) run on `agy` through `/loopkit:agy` (not the `Agent` tool), with a fallback to Claude Code Sonnet on 429, in a repo whose `.claude/loopkit.json` `subagents` setting is `"agy"`; otherwise Claude Code Sonnet (the public default is `"claude"`; Haiku when mechanical). In an `"agy"` repo, `agy` runs at the level for their role: `build` (default
+  build. Workers (build, review, probe) run on `agy` through `/loopkit:agy` (not the `Agent` tool), with a fallback to Claude Code Sonnet on 429, in a repo whose `.claude/loopkit.json` `subagents` setting is `"agy"`; otherwise Claude Code Sonnet (the public default is `"claude"`; Haiku when mechanical). In an `"agy"` repo, `agy` runs at the level for their role: `build` (default
   `gemini-pro-orchestrator-neon`, or the repo's `subagent_models.build` setting selected with `--risk R0|R1|R2`; `agy`
-  routes Neon for planning and review and Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`, every review
-  but R2's, the UX review included), and `probe` (`gemini-4-hydrogen-low`, read-only lookups and counts). Every `agy`
+  routes Neon for planning and review and Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`, every review,
+  R2's and the UX review included), and `probe` (`gemini-4-hydrogen-low`, read-only lookups and counts). Every `agy`
   call passes `--model`, never `agy`'s default model. Always start `agy` through `agy-run`, never a direct `agy` call.
 - Workers: each stops every background server it started, by pid, before its final report. You start long-lived stacks
   and port-forwards yourself, detached, never inside a subagent. At each sweep stop a worker with no tool call for 10

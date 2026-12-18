@@ -87,7 +87,7 @@ draft, only when its evidence, review rounds and `check-pr.py` are done on its h
 The run rules:
 
 - One review and one fix round at every level: an open bug or security finding is always fixed and that fix checked, however many rounds; only wording or evidence-format rounds go. R2 keeps independent review (opus, fable or gemini-4-neon-xhigh) and live proof.
-- Opus or fable only for intake, goal drafting and design decisions; the rest runs on sonnet or haiku.
+- Opus or fable only for intake, goal drafting and design decisions; the rest of the work runs on sonnet or haiku; R2 review is by gemini-4-neon-xhigh, opus or fable.
 - The owner sets any depth.
 
 ## The lifecycle
@@ -205,7 +205,7 @@ Fable 5.2, the model for its design decisions; haiku, sonnet or opus per step;
 reviewers on at least the implementer's model. Subagents that write code (implement, fix, port, write
 tests) run on sonnet, or haiku for mechanical work; opus or fable is for
 design decisions (the design before a build, a failed gate's diagnosis); an R2
-review may also run on gemini-4-neon-xhigh. The orchestrator session writes no code itself, review fixes
+review runs on gemini-4-neon-xhigh, opus or fable. The orchestrator session writes no code itself, review fixes
 included. A build step that fails twice goes back to its design (written on
 opus), then is rebuilt on sonnet, never up to opus; `check-goal.py` fails a plan
 step on opus or fable unless its title (its words before the first colon or

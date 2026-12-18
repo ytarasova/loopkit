@@ -51,7 +51,7 @@ gemini name or level, and `gemini-cli`):
 | --- | --- |
 | `gemini-pro-orchestrator-neon` | the orchestrator |
 | `gemini-4-neon-high`, `gemini-4-hydrogen-high` | builds, for simple tasks |
-| `gemini-4-neon-xhigh` | non-R2 reviews |
+| `gemini-4-neon-xhigh` | reviews, R2 included |
 | `gemini-4-hydrogen-low` | probes |
 
 ## Reviewers and escalation
