@@ -26,7 +26,7 @@ Otherwise recommend **Opus 5.5**: the plans are clear, the steps are well specif
 
 The master plan writes `Model: <haiku | sonnet | opus | agy>` on every step, with its reason in a few words. The orchestrator
 starts each step on that model. What runs below L3 (builds, reviews, diagnosis and research) is set by `subagents` in
-`.claude/loopkit.json`: `"claude"` (the default, covered by the table below and used as the fallback runner) or `"agy"` (where
+`.claude/loopkit.json`: `"claude"` (the default, covered by the table below and used as the fallback subagent) or `"agy"` (where
 any step below L3 may say `Model: agy` and uses `subagent_models`; see [`subagents.md`](subagents.md#subagents-on-agy)). L0 to L3
 sessions stay as they are, and the orchestrator session writes no code itself, review fixes included. `check-goal.py` fails a step
 on opus or fable (from kit 0.14.5) unless its title starts with design, review, diagnose or orchestrate (after fresh-context,
@@ -50,5 +50,5 @@ the design down first.
 - A reviewer runs on at least the implementer's model, and on opus for a high-risk path (auth, data, money, migrations,
   concurrency) and for the UX review (for `"subagents": "agy"`, see [`subagents.md`](subagents.md#subagents-on-agy)).
 - A build step whose review fails twice, or whose gate still fails after one fix, goes back to its design (written on opus),
-  then is rebuilt by the repo's configured runner (sonnet with `"subagents": "claude"`, or agy with `"subagents": "agy"`), never up to opus, recorded as a `Ruling:` with its cost. A haiku step that fails moves to sonnet (or agy when `"subagents"` is `"agy"`).
+  then is rebuilt by the repo's subagent (sonnet with `"subagents": "claude"`, or agy with `"subagents": "agy"`), never up to opus, recorded as a `Ruling:` with its cost. A haiku step that fails moves to sonnet (or agy when `"subagents"` is `"agy"`).
 - A step the plan put on a larger model than it needed is a finding in the plan's review; the next plan sizes it down.

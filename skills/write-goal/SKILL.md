@@ -86,15 +86,15 @@ Evidence by level. Take the lowest level the change allows; the L2 may raise it,
 | Level | What it is | Evidence | Target, dispatch to merge |
 | --- | --- | --- | --- |
 | **R0** | Text, docs, config; outside every `risk_r2` path and `risk_r2_diff` pattern; at most 50 changed lines; text and docs only (a changed file not matched by `not_code`, and not under `plans_dir`, is not: R1 or R2); no logic. | CI green and one review line. No mutation. `check-pr.py` as it asks today. | 15 min |
-| **R1** | Ordinary logic. | The test first. Mutation (unless the repo's `mutation` setting is `none`): every mutant on the changed lines, with the repo's standard mutation tool, within the 10-minute box, covering tests only; `mutation: not-applicable, <why>` where there is no logic. One sonnet review, 2 rounds at most (1 in a repo with `"mutation": "none"`). `check-pr.py` as it asks today: Assurance, Evidence by use case with its live proof, Signal. A diff of at most about 200 changed lines (`r1_lines`; a warning). | 45 min |
-| **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An opus or fable review. Mutation (unless `mutation` is `none`): the full set of mutants for the diff, run with the repo's standard mutation tool, covering tests only, 20-minute box. Live proof and a signal. | 2 h |
+| **R1** | Ordinary logic. | The test first. Mutation (unless the repo's `mutation` setting is `none`): every mutant on the changed lines, with the repo's standard mutation tool, within the 10-minute box, covering tests only; `mutation: not-applicable, <why>` where there is no logic. One sonnet review (the `"claude"` case; [`subagents.md`](subagents.md#subagents-on-agy) for `"agy"`), 2 rounds at most (1 in a repo with `"mutation": "none"`). `check-pr.py` as it asks today: Assurance, Evidence by use case with its live proof, Signal. A diff of at most about 200 changed lines (`r1_lines`; a warning). | 45 min |
+| **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An opus or fable review (both the `"claude"` case; [`subagents.md`](subagents.md#subagents-on-agy) for `"agy"`). Mutation (unless `mutation` is `none`): the full set of mutants for the diff, run with the repo's standard mutation tool, covering tests only, 20-minute box. Live proof and a signal. | 2 h |
 
 Verification uses the standard tool for the job: mutation with mutmut or cosmic-ray for Python and Stryker `--incremental` for
 TypeScript, lint with ruff, tests with the language's standard runner. A home-grown tool needs a stated reason and the L1's agreement.
 
 A repo that is not mission critical sets `"mutation": "none"` in `.claude/loopkit.json` (`check-pr.py` then asks for no
 mutation result at any level and says it skipped it) and keeps `risk_r2` to the paths that can harm the owner's machine,
-data or credentials; everything else is at most R1 (tests plus one Sonnet review, one round). The default is `"required"`.
+data or credentials; everything else is at most R1 (tests plus one Sonnet review as the `"claude"` case, [`subagents.md`](subagents.md#subagents-on-agy) for `"agy"`, one round). The default is `"required"`.
 
 Over its target a PR stops: split or escalate. One ask per PR: a finding outside it is a new PR. A PR opens, or leaves
 draft, only when its evidence, review rounds and `check-pr.py` are done on its head; open to merge is CI, the merge and the release step, under 10 minutes.
@@ -106,7 +106,7 @@ The run rules:
 - One lock trip per change: targeted tests under the lock while building, the full suite once (the builder, or CI);
   reviewers read the results and do not rerun them.
 - No stacking: PRs that need nothing from each other go straight off main.
-- Opus or fable only for R2 and design; what runs below L3 follows `subagents` in `.claude/loopkit.json` (`"claude"` by default: sonnet or haiku; or `"agy"`, [`subagents.md`](subagents.md#subagents-on-agy)).
+- With `"claude"` (the default) opus or fable only for R2 and design, the rest on sonnet or haiku; with `"agy"` everything below L3 follows [`subagents.md`](subagents.md#subagents-on-agy).
 - The owner sets any depth.
 
 ## The lifecycle
@@ -167,7 +167,7 @@ first three, and a progress file with no tracking link:
   `report <blocker|decision|finish|live|signal> [<n>] "<text>"` adds one stamped
   line to the progress file's `## Reports` (`finish`, `live` and `signal` name the
   merge `<n>`; `live` and `signal` take `--none "<reason>"` for text); the same
-  report is also sent to the parent with SendMessage. `dispatch <plan>.<step>` stamps the Log when a step is
+  report is also sent to the parent with SendMessage. `dispatch <plan>.<step> [--runner <name>] [--model <id>]` stamps the Log when a step is
   dispatched; `report finish <n> --step <plan>.<step> "<text>"` then ends the line with `level R<n>, target <t>m,
   actual <a>m` (R0 15m, R1 45m, R2 120m; `actual unknown (no dispatch stamp)` without the stamp, `over target` past it).
 - `scripts/page.py <slug>` writes the goal's page, static HTML with no script, to
@@ -218,7 +218,7 @@ reminder, a "why did I have to") is a row of Owner corrections that turn.
 
 Read [`references/tracking.md`](references/tracking.md) when setting up the page, rebuilding it, or filing issues: how to republish it, what it shows, the evidence report, and the tracker's labels and maintenance rules.
 
-**Models.** The orchestrator and each step's worker run on the models the master plan names, chosen by [`models.md`](models.md): Opus 5.5 or Fable 5.2 to orchestrate; haiku, sonnet, opus or agy per step; reviewers on at least the implementer's model. What runs below L3 (builds, reviews, diagnosis and research) is set by `subagents` in `.claude/loopkit.json`: `"claude"` by default (sonnet for builds, haiku when mechanical, opus or fable for design, diagnosis and reviews), or `"agy"` ([`subagents.md`](subagents.md#subagents-on-agy)); L0 to L3 sessions stay as they are, and the orchestrator session writes no code itself, review fixes included. A build step that fails twice goes back to its design (written on opus), then is rebuilt by the repo's configured runner (sonnet or haiku with `"claude"`, or agy with `"agy"`), never up to opus; `check-goal.py` fails a plan step on opus or fable unless its title (its words before the first colon or period) starts with design, review, diagnose or orchestrate and the whole step before its `Model:` names no second build verb ("Design and implement ...", "Review. Then fix the findings." fail). Tell the owner the orchestrator choice and its reason before the goal is handed over. Every subagent dispatch names its model: with `"claude"`, builds use sonnet (haiku when mechanical), an opus dispatch's description starts with review, design, diagnose, research, audit or verify, and a fork runs on the session's model, so never fork to build.
+**Models.** The orchestrator and each step's worker run on the models the master plan names, chosen by [`models.md`](models.md): Opus 5.5 or Fable 5.2 to orchestrate; haiku, sonnet, opus or agy per step; reviewers on at least the implementer's model. What runs below L3 (builds, reviews, diagnosis and research) is set by `subagents` in `.claude/loopkit.json`: `"claude"` by default (sonnet for builds, haiku when mechanical, opus or fable for design, diagnosis and reviews), or `"agy"` ([`subagents.md`](subagents.md#subagents-on-agy)); L0 to L3 sessions stay as they are, and the orchestrator session writes no code itself, review fixes included. A build step that fails twice goes back to its design (written on opus), then is rebuilt on sonnet with `"claude"`, or by agy with `"agy"`, never up to opus; `check-goal.py` fails a plan step on opus or fable unless its title (its words before the first colon or period) starts with design, review, diagnose or orchestrate and the whole step before its `Model:` names no second build verb ("Design and implement ...", "Review. Then fix the findings." fail). Tell the owner the orchestrator choice and its reason before the goal is handed over. Every subagent dispatch names its model: with `"claude"`, builds use sonnet (haiku when mechanical), an opus dispatch's description starts with review, design, diagnose, research, audit or verify, and a fork runs on the session's model, so never fork to build.
 
 **The sequence.** Every task runs these steps in this order. A step starts
 only when the one before it passed; a failure goes back to the step that

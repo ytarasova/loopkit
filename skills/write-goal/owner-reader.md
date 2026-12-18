@@ -42,11 +42,11 @@ sent back as work.
 
 | Point | It reads | Model |
 | --- | --- | --- |
-| The plan, before the first dispatch | the master plan, the goal, the Granted list | opus |
-| Each implementer or fix dispatch | the subagent's prompt | sonnet |
-| Each task: step 8 of the sequence | the evidence file, the walk, the running product | the step's model or higher |
-| Each PR, before it opens | the body and the branch | opus |
-| Each message claiming done, merged or fixed | the message and its evidence | sonnet |
+| The plan, before the first dispatch | the master plan, the goal, the Granted list | opus (`"claude"` case; [`subagents.md`](subagents.md#subagents-on-agy) for `"agy"`) |
+| Each implementer or fix dispatch | the subagent's prompt | sonnet (`"claude"` case; [`subagents.md`](subagents.md#subagents-on-agy) for `"agy"`) |
+| Each task: step 8 of the sequence | the evidence file, the walk, the running product | the step's model or higher (`"claude"` case; [`subagents.md`](subagents.md#subagents-on-agy) for `"agy"`) |
+| Each PR, before it opens | the body and the branch | opus (`"claude"` case; [`subagents.md`](subagents.md#subagents-on-agy) for `"agy"`) |
+| Each message claiming done, merged or fixed | the message and its evidence | sonnet (`"claude"` case; [`subagents.md`](subagents.md#subagents-on-agy) for `"agy"`) |
 
 Reviewers, the walker, the watch and the reader itself are not dispatches
 it reads. At a UI task it reads step 7's walker report and drives the
@@ -62,7 +62,7 @@ other points the result is a Log line.
 
 ## The watch
 
-Not a long-lived agent: a fresh sonnet pass the orchestrator dispatches at
+Not a long-lived agent: a fresh sonnet pass (`"claude"` case; [`subagents.md`](subagents.md#subagents-on-agy) for `"agy"`) the orchestrator dispatches at
 least every 30 minutes while In flight lists anything. It reads:
 
 - the progress file's diff since the last watch;

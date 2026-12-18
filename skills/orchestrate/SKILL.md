@@ -104,7 +104,7 @@ done, the worktree is yours to remove (job 6).
    `subagents` setting in `.claude/loopkit.json` (`"claude"` by default, or `"agy"`; see `write-goal/subagents.md`, "Subagents on agy").
    Every dispatch names its model: with `"claude"`, builds use sonnet (haiku when mechanical), an opus dispatch's description
    starts with review, design, diagnose, research, audit or verify, and a fork runs on the session's model, so never fork to build.
-   Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to its subagents (under the repo's `subagents` setting: sonnet or haiku with `"claude"`, or agy), 3 to 6 at once while chunks wait, never above `max_parallel` (default 5; raise it in
+   Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to its subagents (under the repo's `subagents` setting: sonnet with `"claude"` (haiku when mechanical), or agy), 3 to 6 at once while chunks wait, never above `max_parallel` (default 5; raise it in
    `.claude/loopkit.json` for 6), within the host's heavy-check lock and memory. Each lane has its own worktree and
    opens its own PR off main; a step whose `Lands:` line names a set or a plan PR follows that. One chunk is one ask, one PR, at
    its level's target (write-goal, Risk levels: R0 15 min, R1 45 min, R2 2 h), at the lowest level the change allows. Independent chunks are never stacked: a chunk that needs another waits for its merge.
