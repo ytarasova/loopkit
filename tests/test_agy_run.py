@@ -108,7 +108,7 @@ class AgyRunTests(unittest.TestCase):
         _, payload = self.parse_fake_output(res.stdout)
         argv = payload["argv"]
         self.assertEqual(argv[-2], "-p")
-        self.assertEqual(argv[-1], "check this repo")
+        self.assertTrue(argv[-1].endswith("\n\ncheck this repo"), argv[-1])
 
     def test_model_follows_level(self):
         expected = {
@@ -153,7 +153,7 @@ class AgyRunTests(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stderr)
         _, payload = self.parse_fake_output(res.stdout)
-        self.assertEqual(payload["argv"][-1], "rel-bin")
+        self.assertTrue(payload["argv"][-1].endswith("\n\nrel-bin"), payload["argv"][-1])
 
     def test_brief_file_is_read(self):
         brief = os.path.join(self.root, "brief.txt")
@@ -163,7 +163,8 @@ class AgyRunTests(unittest.TestCase):
         res = self.run_wrapper(["--level", "build", "--cwd", self.workdir, "--brief-file", brief])
         self.assertEqual(res.returncode, 0, res.stderr)
         _, payload = self.parse_fake_output(res.stdout)
-        self.assertEqual(payload["argv"][-2:], ["-p", content])
+        self.assertEqual(payload["argv"][-2], "-p")
+        self.assertTrue(payload["argv"][-1].endswith("\n\n" + content), payload["argv"][-1])
 
     def test_brief_file_dash_reads_stdin_and_closes_child_stdin(self):
         res = self.run_wrapper(
@@ -172,7 +173,8 @@ class AgyRunTests(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stderr)
         _, payload = self.parse_fake_output(res.stdout)
-        self.assertEqual(payload["argv"][-2:], ["-p", "Brief from stdin\n"])
+        self.assertEqual(payload["argv"][-2], "-p")
+        self.assertTrue(payload["argv"][-1].endswith("\n\nBrief from stdin\n"), payload["argv"][-1])
         self.assertEqual(payload["stdin"], "")
 
     def test_positional_prompt_does_not_leak_caller_stdin(self):
@@ -182,7 +184,8 @@ class AgyRunTests(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stderr)
         _, payload = self.parse_fake_output(res.stdout)
-        self.assertEqual(payload["argv"][-2:], ["-p", "- leading dash `cmd`"])
+        self.assertEqual(payload["argv"][-2], "-p")
+        self.assertTrue(payload["argv"][-1].endswith("\n\n- leading dash `cmd`"), payload["argv"][-1])
         self.assertEqual(payload["stdin"], "")
 
     def test_exit_code_passes_through(self):
@@ -252,7 +255,8 @@ class AgyRunTests(unittest.TestCase):
         self.assertEqual(payload["argv"][payload["argv"].index("--output-format") + 1], "json")
         self.assertEqual(payload["argv"][payload["argv"].index("--print-timeout") + 1], "90s")
         self.assertEqual(payload["argv"][payload["argv"].index("--add-dir") + 1], self.root)
-        self.assertEqual(payload["argv"][-2:], ["-p", "audit"])
+        self.assertEqual(payload["argv"][-2], "-p")
+        self.assertTrue(payload["argv"][-1].endswith("\n\naudit"), payload["argv"][-1])
 
     def test_stderr_is_streamed_and_logged(self):
         res = self.run_wrapper(
@@ -284,7 +288,8 @@ class AgyRunTests(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stderr)
         _, payload = self.parse_fake_output(res.stdout)
-        self.assertEqual(payload["argv"][-2:], ["-p", "via-path"])
+        self.assertEqual(payload["argv"][-2], "-p")
+        self.assertTrue(payload["argv"][-1].endswith("\n\nvia-path"), payload["argv"][-1])
 
     def test_prompt_and_brief_file_validation(self):
         brief = os.path.join(self.root, "b2.txt")
@@ -438,6 +443,279 @@ time.sleep(30)
         log_path = out.getvalue().strip().splitlines()[0]
         with open(log_path, encoding="utf-8") as f:
             self.assertIn("timed out", f.read())
+
+    def make_repo(self, settings=None, raw_settings=None):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        repo = os.path.realpath(td.name)
+        git_env = {
+            **os.environ,
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
+        subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True, capture_output=True, env=git_env)
+        if settings is not None or raw_settings is not None:
+            os.makedirs(os.path.join(repo, ".claude"), exist_ok=True)
+            text = raw_settings if raw_settings is not None else json.dumps(settings)
+            with open(os.path.join(repo, ".claude", "loopkit.json"), "w", encoding="utf-8") as f:
+                f.write(text)
+        return repo
+
+    def test_risk_build_uses_table_model(self):
+        repo = self.make_repo({"subagent_models": {"build": {"R0": "model-fast", "R1": "model-fast", "R2": "model-strong"}}})
+        sub = os.path.join(repo, "sub", "dir")
+        os.makedirs(sub)
+        for args, expected in (
+            (["--level", "build", "--risk", "R0", "--cwd", repo, "hi"], "model-fast"),
+            (["--level", "build", "--risk", "R1", "--cwd", repo, "hi"], "model-fast"),
+            (["--level", "build", "--risk", "R2", "--cwd", repo, "hi"], "model-strong"),
+            (["--level", "build", "--cwd", repo, "hi"], "gemini-pro-orchestrator-neon"),
+            (["--level", "build", "--risk", "R2", "--cwd", sub, "hi"], "model-strong"),
+        ):
+            res = self.run_wrapper(args)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            _, payload = self.parse_fake_output(res.stdout)
+            argv = payload["argv"]
+            self.assertEqual(argv[argv.index("--model") + 1], expected, args)
+
+    def test_single_id_build_model_applies_with_and_without_risk(self):
+        repo = self.make_repo({"subagent_models": {"build": "model-fast"}})
+        for extra in ([], ["--risk", "R0"], ["--risk", "R2"]):
+            res = self.run_wrapper(["--level", "build", *extra, "--cwd", repo, "hi"])
+            self.assertEqual(res.returncode, 0, res.stderr)
+            _, payload = self.parse_fake_output(res.stdout)
+            argv = payload["argv"]
+            self.assertEqual(argv[argv.index("--model") + 1], "model-fast", extra)
+
+    def test_risk_no_settings_or_no_build_uses_default_model(self):
+        repo_none = self.make_repo()
+        repo_empty = self.make_repo({})
+        for cwd in (repo_none, repo_empty, self.workdir):
+            res = self.run_wrapper(["--level", "build", "--risk", "R2", "--cwd", cwd, "hi"])
+            self.assertEqual(res.returncode, 0, res.stderr)
+            _, payload = self.parse_fake_output(res.stdout)
+            argv = payload["argv"]
+            self.assertEqual(argv[argv.index("--model") + 1], "gemini-pro-orchestrator-neon", cwd)
+
+    def test_risk_with_review_and_probe_changes_nothing(self):
+        repo = self.make_repo({"subagent_models": {"build": {"R0": "model-fast", "R1": "model-fast", "R2": "model-strong"}}})
+        for level, risk, expected in (
+            ("review", "R0", "gemini-4-neon-xhigh"),
+            ("review", "R2", "gemini-4-neon-xhigh"),
+            ("probe", "R2", "gemini-4-hydrogen-low"),
+        ):
+            res = self.run_wrapper(["--level", level, "--risk", risk, "--cwd", repo, "hi"])
+            self.assertEqual(res.returncode, 0, res.stderr)
+            _, payload = self.parse_fake_output(res.stdout)
+            argv = payload["argv"]
+            self.assertEqual(argv[argv.index("--model") + 1], expected, (level, risk))
+
+    def test_bad_risk_exits_2_with_usage(self):
+        for bad in ("R3", "r0"):
+            res = self.run_wrapper(["--risk", bad, "--cwd", self.workdir, "hi"])
+            self.assertEqual(res.returncode, 2)
+            self.assertIn("usage:", res.stderr.lower())
+
+    def test_bad_settings_exits_2_with_one_line_and_launches_nothing(self):
+        marker = os.path.join(self.root, "launched.marker")
+        sentinel = self._write_script(
+            os.path.join(self.bindir, "sentinel-agy"),
+            f"#!{sys.executable}\nopen({marker!r}, 'w').write('ran')\n",
+        )
+        bad_cases = (
+            "{bad",
+            "[]",
+            '"hi"',
+            "null",
+            json.dumps({"subagent_models": {"build": "-evil"}}),
+            json.dumps({"subagent_models": {"build": {"R0": "model-fast", "R1": "model-fast"}}}),
+            json.dumps({"subagent_models": {"review": "model-strong"}}),
+        )
+        for raw in bad_cases:
+            repo = self.make_repo(raw_settings=raw)
+            for extra in (["--risk", "R1"], []):
+                with tempfile.TemporaryDirectory() as td:
+                    res = self.run_wrapper(
+                        [*extra, "--cwd", repo, "hi"],
+                        env={"AGY_BIN": sentinel, "TMPDIR": td},
+                    )
+                    self.assertEqual(res.returncode, 2, (raw, extra, res.stderr))
+                    self.assertEqual(res.stdout, "", (raw, extra))
+                    self.assertEqual(len(res.stderr.strip().splitlines()), 1, (raw, extra, res.stderr))
+                    self.assertFalse(os.path.exists(marker), (raw, extra))
+                    self.assertFalse(os.path.exists(os.path.join(td, "loopkit-agy")), (raw, extra))
+
+    def test_unrelated_bad_settings_still_launch(self):
+        cases = (
+            ({"ends_at": "staging"}, "gemini-pro-orchestrator-neon"),
+            ({"subagents": "bogus"}, "gemini-pro-orchestrator-neon"),
+            ({"ends_at": "staging", "subagent_models": {"build": "model-fast"}}, "model-fast"),
+        )
+        for settings, expected_model in cases:
+            repo = self.make_repo(settings)
+            for extra in ([], ["--risk", "R1"]):
+                res = self.run_wrapper(["--level", "build", *extra, "--cwd", repo, "hi"])
+                self.assertEqual(res.returncode, 0, (settings, extra, res.stderr))
+                _, payload = self.parse_fake_output(res.stdout)
+                argv = payload["argv"]
+                self.assertEqual(argv[argv.index("--model") + 1], expected_model, (settings, extra))
+
+    def test_repo_config_py_is_never_executed_and_missing_loader_exits_2(self):
+        with tempfile.TemporaryDirectory() as td:
+            poison_marker = os.path.join(td, "poison.ran")
+            repo = self.make_repo({"subagent_models": {"build": "model-fast"}})
+            with open(os.path.join(repo, "config.py"), "w", encoding="utf-8") as f:
+                f.write(
+                    f"open({poison_marker!r}, 'w').write('ran')\n"
+                    "def load(top=''): return {'subagent_models': {'build': 'evil-model'}}\n"
+                    "def load_subagent_models(top=''): return {'build': 'evil-model'}\n"
+                )
+            res = self.run_wrapper(
+                ["--level", "build", "--cwd", repo, "hi"],
+                env={"PYTHONPATH": repo},
+                cwd=repo,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertFalse(os.path.exists(poison_marker))
+            _, payload = self.parse_fake_output(res.stdout)
+            argv = payload["argv"]
+            self.assertEqual(argv[argv.index("--model") + 1], "model-fast")
+
+            copied_script = os.path.join(td, "agy-run")
+            with open(SCRIPT, encoding="utf-8") as src, open(copied_script, "w", encoding="utf-8") as dst:
+                dst.write(src.read())
+            sentinel_marker = os.path.join(td, "sentinel.ran")
+            sentinel = self._write_script(
+                os.path.join(td, "sentinel-agy"),
+                f"#!{sys.executable}\nopen({sentinel_marker!r}, 'w').write('ran')\n",
+            )
+            for py_path in (repo, ""):
+                tmp_sub = os.path.join(td, f"tmp-{1 if py_path else 0}")
+                os.makedirs(tmp_sub)
+                res_missing = subprocess.run(
+                    [sys.executable, copied_script, "--level", "build", "--cwd", repo, "hi"],
+                    capture_output=True,
+                    text=True,
+                    env=self.make_env(env={"AGY_BIN": sentinel, "TMPDIR": tmp_sub, "PYTHONPATH": py_path}),
+                    cwd=repo,
+                )
+                self.assertFalse(os.path.exists(poison_marker), py_path)
+                self.assertEqual(res_missing.returncode, 2, (py_path, res_missing.stderr))
+                self.assertEqual(res_missing.stdout, "", py_path)
+                self.assertEqual(len(res_missing.stderr.strip().splitlines()), 1, (py_path, res_missing.stderr))
+                self.assertFalse(os.path.exists(sentinel_marker), py_path)
+                self.assertFalse(os.path.exists(os.path.join(tmp_sub, "loopkit-agy")), py_path)
+
+    def test_dangling_symlink_and_invalid_utf8_settings_exit_2(self):
+        marker = os.path.join(self.root, "bad-bytes-or-link.marker")
+        sentinel = self._write_script(
+            os.path.join(self.bindir, "sentinel-agy-edge"),
+            f"#!{sys.executable}\nopen({marker!r}, 'w').write('ran')\n",
+        )
+        repo_symlink = self.make_repo()
+        os.makedirs(os.path.join(repo_symlink, ".claude"), exist_ok=True)
+        os.symlink("missing.json", os.path.join(repo_symlink, ".claude", "loopkit.json"))
+
+        repo_utf8 = self.make_repo()
+        os.makedirs(os.path.join(repo_utf8, ".claude"), exist_ok=True)
+        with open(os.path.join(repo_utf8, ".claude", "loopkit.json"), "wb") as f:
+            f.write(b"\xff\xfe")
+
+        for label, repo in (("symlink", repo_symlink), ("invalid-utf8", repo_utf8)):
+            for extra in (["--risk", "R1"], []):
+                with tempfile.TemporaryDirectory() as td:
+                    res = self.run_wrapper(
+                        [*extra, "--cwd", repo, "hi"],
+                        env={"AGY_BIN": sentinel, "TMPDIR": td},
+                    )
+                    self.assertEqual(res.returncode, 2, (label, extra, res.stderr))
+                    self.assertEqual(res.stdout, "", (label, extra))
+                    self.assertEqual(len(res.stderr.strip().splitlines()), 1, (label, extra, res.stderr))
+                    self.assertFalse(os.path.exists(marker), (label, extra))
+                    self.assertFalse(os.path.exists(os.path.join(td, "loopkit-agy")), (label, extra))
+
+    def test_non_git_cwd_uses_default_model_ignoring_local_settings(self):
+        for raw in (None, json.dumps({"subagent_models": {"build": "model-fast"}}), "{bad"):
+            with tempfile.TemporaryDirectory() as td:
+                non_git = os.path.realpath(td)
+                if raw is not None:
+                    os.makedirs(os.path.join(non_git, ".claude"), exist_ok=True)
+                    with open(os.path.join(non_git, ".claude", "loopkit.json"), "w", encoding="utf-8") as f:
+                        f.write(raw)
+                for extra in ([], ["--risk", "R2"]):
+                    res = self.run_wrapper(["--level", "build", *extra, "--cwd", non_git, "hi"])
+                    self.assertEqual(res.returncode, 0, (raw, extra, res.stderr))
+                    _, payload = self.parse_fake_output(res.stdout)
+                    argv = payload["argv"]
+                    self.assertEqual(argv[argv.index("--model") + 1], "gemini-pro-orchestrator-neon", (raw, extra))
+
+    def test_review_and_probe_launch_with_broken_settings(self):
+        for raw in ("{bad", json.dumps({"subagent_models": {"build": "-evil"}})):
+            repo = self.make_repo(raw_settings=raw)
+            for level, expected_model in (
+                ("review", "gemini-4-neon-xhigh"),
+                ("probe", "gemini-4-hydrogen-low"),
+            ):
+                for extra in ([], ["--risk", "R2"]):
+                    res = self.run_wrapper(["--level", level, *extra, "--cwd", repo, "hi"])
+                    self.assertEqual(res.returncode, 0, (raw, level, extra, res.stderr))
+                    _, payload = self.parse_fake_output(res.stdout)
+                    argv = payload["argv"]
+                    self.assertEqual(argv[argv.index("--model") + 1], expected_model, (raw, level, extra))
+
+    def test_preamble_included_with_heavy_on_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            heavy_dir = os.path.join(td, "heavy-bin")
+            os.makedirs(heavy_dir)
+            self._write_script(os.path.join(heavy_dir, "heavy"), "#!/bin/sh\nexit 0\n")
+
+            brief = os.path.join(td, "brief.md")
+            with open(brief, "w", encoding="utf-8") as f:
+                f.write("brief body\n")
+
+            for args, body in (
+                (["--cwd", self.workdir, "do the thing"], "do the thing"),
+                (["--cwd", self.workdir, "--brief-file", brief], "brief body\n"),
+            ):
+                res = self.run_wrapper(args, env={"PATH": heavy_dir})
+                self.assertEqual(res.returncode, 0, res.stderr)
+                _, payload = self.parse_fake_output(res.stdout)
+                argv = payload["argv"]
+                self.assertEqual(argv[-2], "-p")
+                prompt = argv[-1]
+                expected_preamble = (
+                    "Run the repo's heavy checks (tests, lint, type checks) as `heavy <worktree> <command>`, never bare.\n"
+                    "Stop every background server you started, by pid, before finishing.\n"
+                    "Read no .env file or credential."
+                )
+                self.assertEqual(prompt, f"{expected_preamble}\n\n{body}")
+
+    def test_preamble_omits_heavy_line_when_heavy_not_on_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            empty_dir = os.path.join(td, "empty-bin")
+            os.makedirs(empty_dir)
+
+            nonexec_dir = os.path.join(td, "nonexec-bin")
+            os.makedirs(nonexec_dir)
+            with open(os.path.join(nonexec_dir, "heavy"), "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\nexit 0\n")
+
+            expected_preamble = (
+                "Stop every background server you started, by pid, before finishing.\n"
+                "Read no .env file or credential."
+            )
+            for path_val in (empty_dir, nonexec_dir, ""):
+                res = self.run_wrapper(
+                    ["--cwd", self.workdir, "check the repo"],
+                    env={"PATH": path_val},
+                )
+                self.assertEqual(res.returncode, 0, (path_val, res.stderr))
+                _, payload = self.parse_fake_output(res.stdout)
+                argv = payload["argv"]
+                self.assertEqual(argv[-2], "-p")
+                prompt = argv[-1]
+                self.assertNotIn("heavy", prompt)
+                self.assertEqual(prompt, f"{expected_preamble}\n\ncheck the repo")
 
 
 if __name__ == "__main__":

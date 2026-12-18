@@ -104,7 +104,7 @@ done, the worktree is yours to remove (job 6).
    build), at the level for their role: `build` (`gemini-pro-orchestrator-neon`, default; agy routes Neon for planning
    and review and Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`, every review including the UX review),
    and `probe` (`gemini-4-hydrogen-low`, read-only lookups and counts). Every call passes `--model`, never `agy`'s
-   default model; orchestrator and L3 threads stay Claude. A plan step's `Model:` line names a model from
+   default model; orchestrator and L3 threads stay Claude. Always start `agy` through `agy-run`, never a direct `agy` call. A plan step's `Model:` line names a model from
    `write-goal/models.md`; a Claude subagent (sonnet to build, opus to review) is only the fallback when agy is out of
    quota or the work needs credentials or production.
    Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to `build` agy
