@@ -47,7 +47,7 @@ things:
 | `ends_at` | `pr`: the goal ends at an open PR the owner merges. `production`: it ships and ends on gates read after deploy, and gates need a window. |
 | `orchestrator`, `max_parallel` | The default orchestrator model (the project lead picks Neon, Sonnet or Opus per epic by complexity), and legacy `max_parallel` for older templates. |
 | `max_epics` | Concurrent epics per project lead (integer `1`..`9`, default `2`; falls back to legacy `max_l3` when unset; enforced in `ade`). |
-| `code_edit_exempt` | Levels exempt from `hooks/code_edit_guard.py` (list of `L0`..`L3`, `chief`, `lead`, `epic`, `worker`; default none / `[]`). Never exempts `.git`. |
+| `code_edit_exempt` | Levels exempt from `hooks/code_edit_guard.py` (list of `L0`..`L3`, `chief`, `lead`, `epic`; default none / `[]`). Never exempts `.git`. |
 | `runner` | The one entry point for commands (`make`, `rake`, `just`, `./bin/dev`). Empty when the repo has none; then drop the runner sentence from the goal template. |
 | `bypass` | Backticked commands that skip the runner. The checker fails a goal or master plan that uses one. |
 | `goal_rules` | `{"text": "rule"}`: text every goal must keep, for rules a run here cannot do without. |
