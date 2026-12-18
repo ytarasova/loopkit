@@ -45,7 +45,7 @@ things:
 | --- | --- |
 | `owner` | Who the run hands questions and the PR to. |
 | `ends_at` | `pr`: the goal ends at an open PR the owner merges. `production`: it ships and ends on gates read after deploy, and gates need a window. |
-| `orchestrator`, `max_parallel` | The default orchestrator model (the project lead picks Neon, Sonnet or Opus per product engineer by complexity), and legacy `max_parallel` for older templates. |
+| `orchestrator`, `max_parallel` | The default project lead model (`lead_model` alias accepted; the project lead picks Neon, Sonnet or Opus per product engineer by complexity), and legacy `max_parallel` for older templates. |
 | `max_product_engineers` | Concurrent product engineers per project lead (integer `1`..`9`, default `2`; accepts legacy `max_epics` and `max_l3` aliases, new key wins; enforced in `ade`). |
 | `code_edit_exempt` | Levels exempt from `hooks/code_edit_guard.py` (list of `L0`..`L3`, `chief`, `lead`, `product-engineer`; default none / `[]`). Never exempts `.git`. |
 | `runner` | The one entry point for commands (`make`, `rake`, `just`, `./bin/dev`). Empty when the repo has none; then drop the runner sentence from the goal template. |
@@ -186,5 +186,5 @@ a run clones evo's plugin there and loads it for its own session only (`optimize
 ## Rolling out a later loopkit change
 
 Each adopted repo keeps its own copy of the kit, so a loopkit change reaches it only when ported. Follow
-[`rollout.md`](rollout.md): land it in loopkit first, then one port per repo in parallel, verified by the orchestrator, landed by
+[`rollout.md`](rollout.md): land it in loopkit first, then one port per repo in parallel, verified by the project lead, landed by
 each repo's own rule, and every live goal run told to pull it.

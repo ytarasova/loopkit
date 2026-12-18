@@ -40,7 +40,7 @@ it is ported into that copy. Run these steps in order. A step starts only when t
    scripts) by loopkit's defaults.
 8. **Leave live runs on their kit.** A goal already running finishes on the kit it started with: its goal text,
    its copy of the skill and its evidence rules do not change under it. Migrating a run mid-flight makes it redo
-   finished work. Tell its orchestrator only the new commit range and one line on what changed, for its next goal.
+   finished work. Tell its project lead only the new commit range and one line on what changed, for its next goal.
    The checkers hold a goal to the `Kit:` line its master plan was written with, so a run that meets a newer checker
    (merging main into a plan branch) is still judged by its own kit's rules.
    A fix the run itself needs (a checker bug that blocks it) is the exception: send that fix alone, and say why.

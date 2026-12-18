@@ -5,7 +5,7 @@ description: Use when the chief (L0) supervises project leads - reads each proje
 
 # Supervising project leads (`chief`, `L0`)
 
-The `supervise` duties belong to `chief` (`L0`), the owner's single interface. loopkit uses three active roles only — `chief`, `project lead`, and `product engineer` (one product engineer per goal set with `/goal`, building everything itself; no `L1` layer and no subagents; `orchestrate` holds the full level table and project lead rules).
+The `supervise` duties belong to `chief` (`L0`), the owner's single interface. loopkit uses three active roles only — `chief`, `project lead`, and `product engineer` (one product engineer per goal set with `/goal`, building everything itself; no `L1` layer and no subagents; `lead` holds the full level table and project lead rules).
 
 | Role | Does | Reports to |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ A product engineer is a sizeable, long-running Neon (`agy`), Sonnet, or Opus goa
 2. Sweep project lead sessions and their hourly reports (merged and live, blocked, needs owner, batched tracker lines) and product engineer progress files. Check that no project lead or product engineer sits on a permission or folder-trust prompt (owner's to answer) and that dim suggestion text is never submitted. Ensure each project lead enforces `max_product_engineers` (`2`, `max_epics`/`max_l3` aliases), queues extra work, stops itself when idle, and starts again when work arrives.
 3. Verify PR claims via `gh pr view <n> --json headRefOid,mergeable,state`, checks, and `git worktree list`.
 4. Route owner rulings verbatim to every affected project lead (`../orchestrate/hive-rule.md`), recording them in your progress Log.
-5. Where a project has no project lead, run `orchestrate`'s sweep directly (scaffold with `new-goal.py --level product-engineer --parent <your name>`, review PRs in your own thread, clean up completed worktrees by exact path).
+5. Where a project has no project lead, run `lead`'s sweep directly (scaffold with `new-goal.py --level product-engineer --parent <your name>`, review PRs in your own thread, clean up completed worktrees by exact path).
 6. Report to the owner: blockers, decisions (context, recommendation, interim action) and rulings at once; landings and hourly summaries in digests. Search earlier rulings before asking.
 7. Handle batched issue-tracker writes sent by project leads (`<tracker>: <what, which issue, why, source>`).
 8. Start every product engineer interactively via `ade goal <goal.txt>` (sets `/goal` by tmux, not `ade new` plus a typed brief; with `--dangerously-skip-permissions`, no `agy -p`, one-shot `agy-run`, or hidden background agent processes). Never approve permission/trust prompts, start subagents, force-push, or change files via shell scripting (Read, Edit, Write only).

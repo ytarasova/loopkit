@@ -16,7 +16,7 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
   master      "## Asks": "| A<n> | <the owner's words> | <UC ids that exist, or dropped by <owner> YYYY-MM-DD> |"
   master      "## Use cases" with "| UC<n> | who does what | ui, service or cli |" rows, each on some plan's
               "Proves UC<n>." line (a use case no step proves is a hole)
-  master      "## Models" with "Orchestrator: Opus 5.5" or "Fable 5.2", on an L3 also "Sonnet 5.5" (the goal naming the same model), and
+  master      "## Models" with "Lead: Opus 5.5" (or "Orchestrator: Opus 5.5") or "Fable 5.2", on an L3 also "Sonnet 5.5" (the goal naming the same model), and
               "Model: haiku|sonnet|opus" on every numbered step of every plan (write-goal's models.md)
   progress    a "Tracking: https://... ETA: YYYY-MM-DD HH:MM <zone>" line above the first section: the tracking page, built locally with page.py
   progress    a "**Now (YYYY-MM-DD HH:MM UTC):**" line no older than the last Log entry; no stamp (Now, Log,
@@ -81,7 +81,7 @@ EM_DASH = "\u2014"
 # C8, loopkit main's rule (src/core/plan.ts, 48bc006): a step on opus or fable is a build step unless its title starts with a
 # design word and the whole step before `Model:` names no second, build verb.
 STEP_PREFIX = re.compile(r"^(?:(?:fresh-context|whole-\w+|final|ux|security)\s+)*", re.I)
-NOT_BUILD = re.compile(r"^(?:design|review|diagnose|diagnosis|orchestrate)\b", re.I)
+NOT_BUILD = re.compile(r"^(?:design|review|diagnose|diagnosis|orchestrate|lead)\b", re.I)
 BUILDS = re.compile(r"^\w+\s+fixes\b|(?:[,;:.]|\band\b|\bthen\b)\s*(?:then\s+)?(?:fix(?!es)|build|implement|port)\w*\b", re.I)
 # A step's Model line: a Claude name, or exactly one of five gemini names as a whole token (no `\w / : -` or `.\w` after it, so a full stop ends it).
 STEP_MODEL = (r"\bModel:\s*(?:(?:haiku|sonnet|opus)\b|(?:gemini-pro-orchestrator-neon|gemini-4-neon-high|gemini-4-neon-xhigh"
@@ -375,11 +375,11 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             fails.extend(f"{ask} names {uc}, which the Use cases table does not define" for uc in ids if uc not in cases)
         lvl_m = re.search(rf"^Level: ({config.LEVEL_TOKEN})\.", master.split("\n## ", 1)[0], re.M)
         l3 = bool(lvl_m and config.LEVEL_MAP[lvl_m.group(1)] == "L3")  # an L3/product-engineer/epic/worker goal session may run on Sonnet
-        orch = re.search(rf"^Orchestrator:\s*((?:Opus|Fable{'|Sonnet' if l3 else ''})\s+[\d.]+)", secs.get("Models", ""), re.M)
+        orch = re.search(rf"^(?:Lead|Orchestrator):\s*((?:Opus|Fable{'|Sonnet' if l3 else ''})\s+[\d.]+)", secs.get("Models", ""), re.M)
         if "Models" in secs and not orch:
-            fails.append('master plan "## Models" names no orchestrator ("Orchestrator: Opus 5.5" or "Fable 5.2", on an L3 also "Sonnet 5.5", and why)')
+            fails.append('master plan "## Models" names no project lead model ("Lead: Opus 5.5" or "Orchestrator: Opus 5.5" or "Fable 5.2", on an L3 also "Sonnet 5.5", and why)')
         elif orch and goal and orch.group(1) not in goal:
-            fails.append(f"master plan's orchestrator is {orch.group(1)} but the goal does not name it; rescaffold with --orchestrator")
+            fails.append(f"master plan's project lead model is {orch.group(1)} but the goal does not name it; rescaffold with --lead-model")
         for head, body in plans.items():
             block = body.split("**Steps**", 1)[1].split("\n**", 1)[0] if "**Steps**" in body else ""
             for step in ([f"{m}. {t.split(chr(10))[0]}" for m, t in bold_steps(body)] if lands_1a else re.findall(r"^\d+\.\s[^\n]*", block, re.M)):

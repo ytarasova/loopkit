@@ -29,7 +29,8 @@ def main() -> None:
     p.add_argument("--date", default=now.date().isoformat(), help="the goal's date (default: today in UTC)")
     p.add_argument("--ends-at", choices=("pr", "production"),
                    help="where this goal ends, from the intent's Grants (default: the repo's ends_at)")
-    p.add_argument("--orchestrator", help='the model the intent recommended, e.g. "Fable 5.2" (default: the repo\'s orchestrator)')
+    p.add_argument("--lead-model", "--orchestrator", dest="orchestrator",
+                   help='the project lead model the intent recommended, e.g. "Fable 5.2" (default: the repo\'s orchestrator/lead_model)')
     p.add_argument("--level", choices=config.LEVELS, default="L3",
                    help="this session's level (default L3; accepts chief, lead, product-engineer, L0..L3, and legacy epic/worker); L0/chief takes no parent, every other level requires --parent")
     p.add_argument("--parent", help="the session this one reports to (required unless --level L0 or chief, refused with them)")

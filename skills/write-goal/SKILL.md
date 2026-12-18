@@ -128,7 +128,7 @@ would accept it. Every rule below is a case of that.
    carries the `Done means:` line, asks for the tracking page and live proof,
    and names the owner's grants with their commands and the repo's tracker parents.
 
-**Levels and reports.** Roles are `chief` (`L0`), `project lead` (`lead`), and `product engineer` (`product-engineer`: one per goal set with `/goal`, building everything itself, no subagents). Its master plan header names `Level: product-engineer.` and `Parent:`, the project lead it reports to (`product-engineer` reports to its project lead only). Each report is one line under `## Reports` written by `progress.py report`; blockers or decisions go with `hive_send` at once, while finish, live and signal lines go in the project lead's hourly report to `chief` (merged and live, blocked, needs the owner, tracker lines batched). `orchestrate` and `supervise` hold the level table; `hive-rule.md` holds the routed-ruling rule.
+**Levels and reports.** Roles are `chief` (`L0`), `project lead` (`lead`), and `product engineer` (`product-engineer`: one per goal set with `/goal`, building everything itself, no subagents). Its master plan header names `Level: product-engineer.` and `Parent:`, the project lead it reports to (`product-engineer` reports to its project lead only). Each report is one line under `## Reports` written by `progress.py report`; blockers or decisions go with `hive_send` at once, while finish, live and signal lines go in the project lead's hourly report to `chief` (merged and live, blocked, needs the owner, tracker lines batched). `lead` and `supervise` hold the level table; `hive-rule.md` holds the routed-ruling rule.
 
 **While it runs**, the rules a long run drops first; `check-goal.py` fails the
 first three, and a progress file with no tracking link:
@@ -187,24 +187,24 @@ reminder, a "why did I have to") is a row of Owner corrections that turn.
 
 Read [`references/tracking.md`](references/tracking.md) when setting up the page, rebuilding it, or filing issues: how to republish it, what it shows, the evidence report, and the tracker's labels and maintenance rules.
 
-**Models.** A product engineer is a sizeable Neon (`agy`), Sonnet or Opus builder (days of work) and never starts a subagent. The project lead picks the model by task complexity (no default is forced), records the pick and a one-line reason in the product engineer's progress file and report, and asks the owner (via `chief`) when unsure. The master plan names `Orchestrator:` and each step's `Model:` per [`models.md`](models.md).
+**Models.** A product engineer is a sizeable Neon (`agy`), Sonnet or Opus builder (days of work) and never starts a subagent. The project lead picks the model by task complexity (no default is forced), records the pick and a one-line reason in the product engineer's progress file and report, and asks the owner (via `chief`) when unsure. The master plan names `Lead:` (or legacy `Orchestrator:`) and each step's `Model:` per [`models.md`](models.md).
 
 **The sequence.** Every task runs these steps in order; a failure goes back to the step that owns it. The project lead reviews in its own thread (no review subagents), and never takes a PASS on trust without rerunning or reading the diff.
 
 | # | Step | Who | Passes when |
 | --- | --- | --- | --- |
-| 1 | Dispatch on the step's model: the task, its use cases, its files, its worktree and branch, its evidence file path, this sequence | orchestrator | the dispatch is under In flight and pushed |
-| 2 | Build it test-first: a failing test per use case, then the code | implementer | each new test failed before the code and passes after |
-| 3 | Assurance: every check in `assurance`, on the task's own commit | implementer | all green, output kept |
-| 4 | Simplify: what the change can lose, applied | implementer | assurance still green |
-| 5 | Evidence: each use case shown for its surface, written to the step's evidence file with steps 3 and 4 | implementer | `check-pr.py <file>` prints ok, except Review |
+| 1 | Dispatch on the step's model: the task, its use cases, its files, its worktree and branch, its evidence file path, this sequence | project lead | the dispatch is under In flight and pushed |
+| 2 | Build it test-first: a failing test per use case, then the code | product engineer | each new test failed before the code and passes after |
+| 3 | Assurance: every check in `assurance`, on the task's own commit | product engineer | all green, output kept |
+| 4 | Simplify: what the change can lose, applied | product engineer | assurance still green |
+| 5 | Evidence: each use case shown for its surface, written to the step's evidence file with steps 3 and 4 | product engineer | `check-pr.py <file>` prints ok, except Review |
 | 6 | Review by the project lead in its own thread (when due by risk: R2 always; R1 touching checks, gates or shared code, batched daily or at 3 waiting; R0 none): correctness, quality, security, constitution | project lead | no open finding; fix rounds return to the product engineer |
 | 7 | UX review, for a UI use case: walked as a first-time user from the entry point | project lead | passes; fixes return to the product engineer |
 | 8 | Owner read: what would the owner object to here? (`owner-reader.md`) | project lead | no object; an ask is under Waiting on |
-| 9 | Review lines written into the evidence file, beside the Owner read's | reviewer | `check-pr.py <file>` prints ok |
-| 10 | Verify: rerun the assurance and `check-pr.py` on the file, read the diff, and compare the landing it uses with the plan's `Lands:` | orchestrator | its own run agrees with the file, and the landing is the plan's or a ruling's |
-| 11 | Land: as soon as its evidence is in (never batched, never held for the goal), a landing 1 step opens its PR to main when its sequence passes, its body the evidence file, and lands it as Granted names; a step of a set or a plan PR joins its unit's branch. Once the step's work is merged (its PR, or into its unit's branch), its worktree is removed with `ade rm` (`git worktree remove` without ade), never forced; kept are only the session's own worktree, the state branch's, and those of open PRs and live work. The owner, seeing finished sessions left open: "are you closing/removing all these completed sessions? I still see plenty of pending" | orchestrator | the PR is open (merged when Granted) and `check-pr.py <PR>` ok; a merged step's worktree is gone (`git worktree list`) |
-| 12 | Close: once the step is live, its deployed sha and its signal read over its window are written to its evidence file (`Live: <sha>`, `Signal reading: <reading>`), the progress file and the tracking page; tick the step with its file and `landed:` | orchestrator | `check-pr.py <file> --closed` and `check-goal.py <slug>` ok. A step waiting on its signal does not hold the next step |
+| 9 | Review lines written into the evidence file, beside the Owner read's | project lead | `check-pr.py <file>` prints ok |
+| 10 | Verify: rerun the assurance and `check-pr.py` on the file, read the diff, and compare the landing it uses with the plan's `Lands:` | project lead | its own run agrees with the file, and the landing is the plan's or a ruling's |
+| 11 | Land: as soon as its evidence is in (never batched, never held for the goal), a landing 1 step opens its PR to main when its sequence passes, its body the evidence file, and lands it as Granted names; a step of a set or a plan PR joins its unit's branch. Once the step's work is merged (its PR, or into its unit's branch), its worktree is removed with `ade rm` (`git worktree remove` without ade), never forced; kept are only the session's own worktree, the state branch's, and those of open PRs and live work. The owner, seeing finished sessions left open: "are you closing/removing all these completed sessions? I still see plenty of pending" | project lead | the PR is open (merged when Granted) and `check-pr.py <PR>` ok; a merged step's worktree is gone (`git worktree list`) |
+| 12 | Close: once the step is live, its deployed sha and its signal read over its window are written to its evidence file (`Live: <sha>`, `Signal reading: <reading>`), the progress file and the tracking page; tick the step with its file and `landed:` | project lead | `check-pr.py <file> --closed` and `check-goal.py <slug>` ok. A step waiting on its signal does not hold the next step |
 
 At a unit's end (a merge set, or a plan PR), the same shape over the unit: the
 assurance on its branch with its base merged in, a whole-branch review by a
@@ -296,7 +296,7 @@ step is that one read, named exactly, or it is a human step.
 | Section | Holds |
 | --- | --- |
 | Asks | `| A<n> | <the owner's words> | <UC ids> |`: every ask, numbered, mapped to the use cases that prove it, or `dropped by <owner> <date>`. An ask stated in chat goes here the same turn. |
-| Models | `Orchestrator: Opus 5.5` or `Fable 5.2`, and why, from [`models.md`](models.md), said to the owner as "This is best handled by ..."; the goal is scaffolded with `new-goal.py --orchestrator` to match. Every step ends `Model: haiku, sonnet or opus` with its reason. |
+| Models | `Lead: Opus 5.5` (or `Orchestrator: Opus 5.5`) or `Fable 5.2`, and why, from [`models.md`](models.md), said to the owner as "This is best handled by ..."; the goal is scaffolded with `new-goal.py --lead-model` to match. Every step ends `Model: haiku, sonnet or opus` with its reason. |
 | Use cases | `UC<n>` rows: who does what, and what they end up with, failure cases included, and the surface (ui, service, cli). The spine of the evidence: every step names the use cases it proves (`Proves UC2.`), and a use case no step proves is a hole the checker fails. |
 | Order | One row per plan: what it delivers, what it deletes, what it touches. Each step lands as the smallest unit main can hold (the delivery ladder, below). Plans run in the order given unless the text under the table says two may run beside each other; those two share a base. |
 | Decisions, answered | Every open decision from the intent or spec, with the answer the run will use. An unanswered decision stops the run. An answer longer than a row is its own doc, linked from the row. |

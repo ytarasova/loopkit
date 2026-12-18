@@ -31,7 +31,7 @@ DEFAULTS = {
     "plans_dir": "docs/plans",
     "intent_dir": "docs/specs",  # read by the intent skill
     "ends_at": "pr",  # "pr": the goal ends at an open PR; "production": it ends on gates read after deploy
-    "orchestrator": "Opus 5.5",  # the default; the intent recommends Opus 5.5 or Fable 5.2 per goal (models.md)
+    "orchestrator": "Opus 5.5",  # the default project lead model (lead_model alias accepted); the intent recommends Opus 5.5 or Fable 5.2 per goal (models.md)
     "max_parallel": 5,
     "max_product_engineers": MAX_EPICS,  # concurrent product engineers per project lead (1..9); falls back to max_epics/max_l3; enforced in ade
     "max_epics": MAX_EPICS,  # legacy alias for max_product_engineers
@@ -201,6 +201,12 @@ def load(top: str = "") -> dict:
     sm = cfg["subagent_models"]
     if not _valid_subagent_models(sm):
         bad.append(_SUBAGENT_MODELS_ERR)
+    if "lead_model" in raw:
+        lm = raw["lead_model"]
+        if not isinstance(lm, str) or not lm.strip():
+            bad.append(f"lead_model is {lm!r}; give a non-empty model name")
+        else:
+            cfg["orchestrator"] = lm
     me_keys = ("max_product_engineers", "max_epics", "max_l3")
     picked = None
     for me_key in me_keys:

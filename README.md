@@ -11,7 +11,7 @@ skills are generic; `adopt` fits them to each repo.
 | `loopkit:write-goal` | Turns an intent or spec into three files (goal, master plan, progress) and checks them before you run `/goal`. |
 | `loopkit:analysis-synthesis` | Takes any big piece of work apart into pieces that each verify alone, and puts it back together verifying every join, with a lead per subtree when one context is not enough. |
 | `loopkit:optimize` | Sets up a score over many of a system's users' tasks and the loop that raises it, with evo doing the search: cases, a scorer, gates against a false gain, and one PR per run. |
-| `loopkit:orchestrate` | The project orchestrator (`lead` / `L2`) for one repo group: dispatches goals to product engineers via `ade goal <goal.txt>`, reads their progress files and reports, reviews PRs in its own thread, cleans up after each merge. |
+| `loopkit:lead` | The project lead (`lead` / `L2`) for one repo group: dispatches goals to product engineers via `ade goal <goal.txt>`, reads their progress files and reports, reviews PRs in its own thread, cleans up after each merge (aliased from `loopkit:orchestrate` for one release). |
 | `loopkit:supervise` | The chief (`L0`): owner's single interface; handles intake and goal scaffolding directly, reads each project lead's hourly report and progress file, routes the owner's rulings, reports to the owner. |
 | `loopkit:agy` | Runs interactive Neon (`agy`) product engineer sessions via `ade goal <goal.txt>` (sets `/goal` by tmux, no `agy -p`, no one-shot `agy-run`, no subagents); project leads review PRs in their own thread. |
 
@@ -74,7 +74,7 @@ Each run ends as one PR with its evidence, or with a report that nothing valid w
 
 Rolling a loopkit change out to repos that adopted it: `skills/adopt/rollout.md`.
 
-Models: the intent says which orchestrator the work needs ("This is best
+Models: the intent says which project lead model the work needs ("This is best
 handled by Fable 5.2, because ..." or Opus 5.5), and the master plan names a
 model per step (haiku, sonnet or opus, or one of five gemini names), from `write-goal/models.md`.
 
