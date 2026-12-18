@@ -26,7 +26,8 @@ from level import GIT_SECONDS, level  # noqa: E402
 
 TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 DEFAULT_SUBAGENT = "a sonnet subagent (haiku when mechanical)"
-DEFAULT_AGY_COMMAND = "agy --dangerously-skip-permissions -p"
+DEFAULT_AGY_COMMAND = "agy --dangerously-skip-permissions"
+DEFAULT_AGY_MODEL = "<the step's model>"
 REASON = ("loopkit: this {} session's main thread writes no code. The owner: \"can we make sure we don't use opus models "
           "for actual buildin\" and \"that should be part of loopkit\". Dispatch {} "
           "for this edit; plans, progress, evidence and page files are yours.")
@@ -94,11 +95,12 @@ def dispatch_target(cfg):
         cmd = raw_cmd.strip() or DEFAULT_AGY_COMMAND
     else:
         cmd = DEFAULT_AGY_COMMAND
+    if cmd.endswith(" -p"):
+        cmd = cmd[:-3].rstrip()
     models = cfg.get("subagent_models")
     build = models.get("build") if isinstance(models, dict) else None
-    if isinstance(build, str) and build.strip():
-        cmd = f"{cmd} --model {build.strip()}"
-    return f"agy ({cmd})"
+    model = build.strip() if isinstance(build, str) and build.strip() else DEFAULT_AGY_MODEL
+    return f"agy ({cmd} --model {model} -p)"
 
 
 def judge(data):
