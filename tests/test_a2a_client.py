@@ -21,6 +21,7 @@ import sys
 import tempfile
 import threading
 import time
+from types import ModuleType
 import unittest
 from unittest import mock
 
@@ -28,7 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "a2a.py")
 
 
-def _load_a2a_module() -> object:
+def _load_a2a_module() -> ModuleType:
     spec = importlib.util.spec_from_file_location("a2a_client_mod", SCRIPT)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)

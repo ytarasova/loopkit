@@ -279,9 +279,11 @@ def _extract_summary_artifact(task: dict[str, Any]) -> tuple[str, str | None, di
     for part in chosen.get("parts") or []:
         if isinstance(part, dict) and isinstance(part.get("text"), str):
             texts.append(part["text"])
-    meta = chosen.get("metadata") if isinstance(chosen.get("metadata"), dict) else {}
+    raw_meta = chosen.get("metadata")
+    meta = raw_meta if isinstance(raw_meta, dict) else {}
     output_path = meta.get("output_path")
-    tokens = meta.get("tokens") if isinstance(meta.get("tokens"), dict) else None
+    raw_tokens = meta.get("tokens")
+    tokens = raw_tokens if isinstance(raw_tokens, dict) else None
     return "\n".join(texts), (str(output_path) if output_path is not None else None), tokens
 
 
@@ -683,11 +685,15 @@ def _cmd_status(args: argparse.Namespace) -> int:
     rows: list[tuple[str, str, str, str, str]] = [("TASK_ID", "STATE", "BACKEND", "AGE", "TOKENS")]
     for task in tasks:
         tid = str(task.get("id", "-"))
-        status = task.get("status") if isinstance(task.get("status"), dict) else {}
-        state = _format_state(status.get("state") if isinstance(status.get("state"), str) else None)
-        meta = task.get("metadata") if isinstance(task.get("metadata"), dict) else {}
+        raw_status = task.get("status")
+        status = raw_status if isinstance(raw_status, dict) else {}
+        raw_state = status.get("state")
+        state = _format_state(raw_state if isinstance(raw_state, str) else None)
+        raw_meta = task.get("metadata")
+        meta = raw_meta if isinstance(raw_meta, dict) else {}
         backend = str(meta.get("backend") or audit_backends.get(tid) or "-")
-        age = _format_age(status.get("timestamp") if isinstance(status.get("timestamp"), str) else None)
+        raw_ts = status.get("timestamp")
+        age = _format_age(raw_ts if isinstance(raw_ts, str) else None)
         _, _, tok_dict = _extract_summary_artifact(task)
         tok_tot = _token_total(tok_dict)
         tok_total = str(tok_tot) if tok_tot is not None else "-"
