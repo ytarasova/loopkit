@@ -4,6 +4,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -19,6 +20,7 @@ PARENT = re.compile(r"^Level: L[0-3]\. Parent: (.+?)\.?$", re.M)  # the master p
 
 
 RISKS = ("R0", "R1", "R2")
+_CMD_TOKEN_RX = re.compile(r"[A-Za-z0-9._/=:@+-]+")
 SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILE = ".claude/loopkit.json"
 DEFAULTS = {
@@ -64,6 +66,29 @@ CLAUSES = {  # every constitution clause the kit cites, by stable name, at this 
     "authority": "§VII.3",
     "owner_correction": "§VI.10",  # an owner's correction ships as a kit change
 }
+
+
+def _check_subagent_command(cmd: object) -> tuple[list[str], str]:
+    """Validate `subagent_command` via `shlex.split`, token allowlist, leading-dash, and reserved-flag rules."""
+    if not isinstance(cmd, str):
+        return [], "subagent_command must be a non-empty string"
+    bad_ws = re.search(r"[^\S ]|[\x00-\x1f\x7f]", cmd)
+    if bad_ws:
+        return [], f"subagent_command cannot contain {bad_ws.group(0)!r} in {cmd!r}"
+    try:
+        tokens = shlex.split(cmd)
+    except ValueError as e:
+        return [], f"subagent_command has invalid quoting ({e}): {cmd!r}"
+    if not tokens:
+        return [], "subagent_command must be a non-empty string"
+    for i, tok in enumerate(tokens):
+        if not _CMD_TOKEN_RX.fullmatch(tok):
+            return [], f"subagent_command has disallowed token {tok!r}"
+        if i == 0 and tok.startswith("-"):
+            return [], f"subagent_command must start with a command, not {tok!r}"
+        if tok in ("-p", "--print", "--model") or tok.startswith(("--print=", "--model=")):
+            return [], f"subagent_command has disallowed token {tok!r}; omit -p, --print, and --model because the kit adds --model <id> -p itself"
+    return tokens, ""
 
 
 def _check_subagent_models(sm_raw, subagents: str) -> tuple[dict, bool, list[str]]:
@@ -136,11 +161,9 @@ def load() -> dict:
         bad.append('builder is now subagents; rename "builder" to "subagents" ("claude" or "agy")')
     if cfg["subagents"] not in ("claude", "agy"):
         bad.append(f'subagents is {cfg["subagents"]!r}; use "claude" or "agy"')
-    cmd = cfg["subagent_command"]
-    if not isinstance(cmd, str) or not cmd.strip():
-        bad.append("subagent_command must be a non-empty string")
-    elif re.search(r"(?:^|\s)(?:-p|--print)(?:\s|$)|(?:^|\s)--model(?:=|\s|$)", cmd):
-        bad.append(f"subagent_command is {cmd!r}; omit -p, --print, and --model because the kit adds --model <id> -p itself")
+    _, cmd_err = _check_subagent_command(cfg["subagent_command"])
+    if cmd_err:
+        bad.append(cmd_err)
     sm, sm_ok, sm_errs = _check_subagent_models(cfg["subagent_models"], cfg["subagents"])
     bad.extend(sm_errs)
     if not isinstance(cfg["review_model_differs"], bool):
@@ -255,9 +278,9 @@ def subagent_start(cfg: dict, kind: str, risk: str) -> str:
         raise ValueError(f'kind must be "build" or "review", got {kind!r}')
     if risk not in RISKS:
         raise ValueError(f'risk must be "R0", "R1", or "R2", got {risk!r}')
-    cmd = cfg.get("subagent_command", "")
-    if not isinstance(cmd, str) or not cmd.strip():
-        raise ValueError("subagent_command must be a non-empty string")
+    tokens, cmd_err = _check_subagent_command(cfg.get("subagent_command", ""))
+    if cmd_err:
+        raise ValueError(cmd_err)
     models = cfg.get("subagent_models")
     if not isinstance(models, dict) or kind not in models:
         raise ValueError(f"subagent_models.{kind} is missing")
@@ -265,7 +288,7 @@ def subagent_start(cfg: dict, kind: str, risk: str) -> str:
     model = entry.get(risk, "") if isinstance(entry, dict) else entry
     if not isinstance(model, str) or not model.strip():
         raise ValueError(f"subagent_models.{kind} has no model for {risk}")
-    return f"{cmd.strip()} --model {model.strip()} -p"
+    return f"{' '.join(tokens)} --model {model.strip()} -p"
 
 
 def goal_base(cfg: dict, slug: str, date: str = "") -> str:
