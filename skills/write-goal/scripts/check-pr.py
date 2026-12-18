@@ -665,6 +665,9 @@ def risk_problems(level: str, diff, cfg: dict) -> list[str]:
 
 def main() -> None:
     args = sys.argv[1:]
+    if "-h" in args or "--help" in args:
+        print(__doc__ or "", end="")
+        sys.exit(0)
     want_ready, want_closed = "--ready" in args, "--closed" in args
     args = [a for a in args if a not in ("--ready", "--closed")]
     base = "origin/main"

@@ -725,6 +725,9 @@ def reset_git_facts() -> None:
 
 def main() -> None:
     args = sys.argv[1:]
+    if "-h" in args or "--help" in args:
+        print(__doc__ or "", end="")
+        sys.exit(0)
     if len(args) not in (1, 2):
         sys.exit(__doc__)
     os.chdir(git_fact("top"))
