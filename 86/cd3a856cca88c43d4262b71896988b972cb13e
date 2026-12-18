@@ -1,0 +1,14 @@
+skills/write-goal/scripts/config.py
+  h_49e32adfdccd7c 216-220,226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "86cd3a856cca88c43d4262b71896988b972cb13e",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
