@@ -2,6 +2,14 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.78
+
+| Change | Where |
+| --- | --- |
+| The ratio check for the kit's scan timing tests is reverted: it flaked on main's release CI (the secret-scan input on Python 3.10). The 10 s CPU bounds are back until a steadier check exists. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+Upgrading: nothing to change.
+
 ## 0.14.77
 
 `check-goal.py` accepts five gemini models on a plan step's `Model:` line, as whole tokens, besides haiku, sonnet and opus.
