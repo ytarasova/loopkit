@@ -4,7 +4,7 @@ Tracking: https://claude.ai/artifact/RFTh4A7NWcVX6wkyvF6oPs ETA: 2026-12-18 00:3
 
 Where the run is. The master plan holds the facts, this file holds the state, and the goal text carries neither.
 
-**Now (2026-12-18 01:18 UTC):** the master plan, this file and the goal are written; no step has started.
+**Now (2026-12-18 01:21 UTC):** step 1 (diagnose agy over ACP) running on agy, ETA 21:05 EST
 
 Times in this file come from the clock: `progress.py loopkit-a2a now|log|approve|view|watch|dispatch|report`.
 
@@ -14,7 +14,7 @@ Times in this file come from the clock: `progress.py loopkit-a2a now|log|approve
 
 ## In flight
 
-- Nothing.
+- Step 1 diagnosis: branch `kit-a2a-1b`, this worktree, `agy-run --level review`, gemini-4-neon-xhigh, 45m.
 
 ## What is left
 
