@@ -43,11 +43,11 @@ never links into a branch.
 the master plan's `Issue:` line, with its title, as `Issue: ABC-12: <title>`
 (`check-goal.py` fails a master plan without it). Issues the run files are sub-issues of a named parent
 (`tracker.parents`, by kind), never top level. A follow-up goes into the plan
-first, and into the tracker only from there. Issues worked this week carry the
-repo's `tracker.week_label`. Work on the repo's own tooling and process (the
+first, and into the tracker only from there. Issues worked this period carry the
+repo's current period: its sprint, or its week label where it uses one (`tracker.week_label`). Work on the repo's own tooling and process (the
 kit, the constitution, CLAUDE.md, rules, goal kits) is maintenance: it goes
 under `tracker.maintenance_parent`, on `tracker.maintenance_track`, never top
 level and never on a product or standards track. Dev-loop, local-test-versus-CI
 and delivery-wait issues go there too; one may carry a related link to the
 goal that owns the theme, never sit as a grandchild under it. A tracker
-write goes to the chief of staff with SendMessage, straight or through the L2, and the chief of staff makes it through `tracker.handoff`.
+write goes to the chief of staff with SendMessage, straight or through the L2, as `jira: <what, why, parent, owner, source>` (`linear: …` is still accepted), and the chief of staff makes it through `tracker.handoff`.

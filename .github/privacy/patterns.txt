@@ -4,6 +4,7 @@
 # check.py skips this file's content, and blanks the repo's own name (not its -private sibling) before matching.
 regex	home-path	(?i)(?<![\w.-])(/|\\+)Users(/|\\+)[^/\\\s]+
 regex	home-worktrees	(?i)(?<![\w.-])(/|\\+)Users\S*\.worktrees[/\\]
+regex	issue-prefix	(?<![A-Za-z0-9_])(?!(?:ABC|XYZ|UTF|SHA1?|MD5|ISO|RFC|AES|RSA|TLS|SSL|CVE|BUG|PR|ID|US|ES|H2|P95|K8S2?|ARM64|COVID|UC|HTTP|UTC|CRC)-)[A-Z][A-Z0-9]{1,9}-\d+\b
 hash	internal-repo	74528542876a1953436ac7c4abb3834d7dd71c43fbc9f4af66f6b2cc0e7e64bf
 hash	company	2b1da9c840074a3558ef73664428ba21374be164833182f12d90e2372ed89c9e
 hash	issue-prefix	646c100cc054af8fad1ff13b4854ec5499d39c25317240994189c36bf226fa93

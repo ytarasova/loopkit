@@ -1,1 +1,5 @@
 8462bb1a75c6f0aba5980860e95e360a40f12118:mod/hooks/loopkit.test.ts:generic-api-key:10
+# fake test string, replaced in 81e4d63
+87d78657245d5d7c16a95492cbb7165401f1f3a3:tests/test_shell_guard.py:curl-auth-user:457
+# fake test string, replaced in 81e4d63
+87d78657245d5d7c16a95492cbb7165401f1f3a3:tests/test_shell_guard.py:curl-auth-user:471
