@@ -18,6 +18,7 @@ def session_name(s: str) -> bool:
 PARENT = re.compile(r"^Level: L[0-3]\. Parent: (.+?)\.?$", re.M)  # the master plan header's one line; check-goal and page both read it
 
 
+RISKS = ("R0", "R1", "R2")
 SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILE = ".claude/loopkit.json"
 DEFAULTS = {
@@ -28,9 +29,9 @@ DEFAULTS = {
     "orchestrator": "Opus 5.5",  # the default; the intent recommends Opus 5.5 or Fable 5.2 per goal (models.md)
     "subagents": "claude",  # "claude": today's rules (sonnet builds, haiku mechanical, opus/fable design/review/diagnosis); "agy": everything below L3
     "subagent_command": "agy --dangerously-skip-permissions",  # start command for an agy subagent, without -p or --model
-    "subagent_models": {"build": "", "review": ""},  # named model per kind of work; both required when subagents is "agy"
+    "subagent_models": {"build": "", "review": ""},  # model id or {"R0": id, "R1": id, "R2": id} per kind; both required when subagents is "agy"
     "subagent_models_allowed": [],  # regexes each named subagent model must match when non-empty
-    "review_model_differs": False,  # true refuses build equal to review in subagent_models
+    "review_model_differs": False,  # true refuses build equal to review at any risk level
     "max_parallel": 5,
     "runner": "",  # the one entry point for commands, e.g. "make", "rake", "./bin/dev"
     "bypass": [],  # backticked commands that skip the runner, e.g. ["npx", "bundle exec"]
@@ -65,6 +66,56 @@ CLAUSES = {  # every constitution clause the kit cites, by stable name, at this 
 }
 
 
+def _check_subagent_models(sm_raw, subagents: str) -> tuple[dict, bool, list[str]]:
+    """Validate `subagent_models` shape and agy non-empty rules; return `(normalized, ok, errors)`."""
+    errs: list[str] = []
+    if not isinstance(sm_raw, dict) or set(sm_raw) - {"build", "review"}:
+        return {"build": "", "review": ""}, False, ['subagent_models must be {"build": <model or table>, "review": <model or table>}']
+    sm: dict = {"build": "", "review": "", **sm_raw}
+    ok = True
+    missing_roles: list[str] = []
+    for role in ("build", "review"):
+        val = sm[role]
+        if isinstance(val, str):
+            if subagents == "agy" and not val.strip():
+                missing_roles.append(role)
+        elif isinstance(val, dict):
+            missing_lvls = [r for r in RISKS if r not in val]
+            extra_lvls = sorted(set(val) - set(RISKS))
+            bad_lvls = [r for r in RISKS if r in val and (not isinstance(val[r], str) or not val[r].strip())]
+            if missing_lvls:
+                ok = False
+                errs.append(f"subagent_models.{role} is missing level {', '.join(missing_lvls)} (must have R0, R1, R2)")
+            if extra_lvls:
+                ok = False
+                errs.append(f"subagent_models.{role} has extra level {', '.join(extra_lvls)} (must have R0, R1, R2)")
+            for r in bad_lvls:
+                ok = False
+                errs.append(f"subagent_models.{role}.{r} must be a non-empty string")
+        else:
+            ok = False
+            errs.append(f'subagent_models.{role} must be a non-empty string or {{"R0": "<id>", "R1": "<id>", "R2": "<id>"}}')
+    if missing_roles:
+        ok = False
+        errs.append(f'subagents is "agy", so subagent_models must name non-empty {", ".join(missing_roles)} (never rely on the agent\'s default model)')
+    return sm, ok, errs
+
+
+def _model_entries(sm: dict) -> list[tuple[str, str]]:
+    """Return `(dotted_name, model_id)` pairs for every non-empty string id in `sm`."""
+    out: list[tuple[str, str]] = []
+    for role in ("build", "review"):
+        val = sm[role]
+        if isinstance(val, str) and val.strip():
+            out.append((role, val))
+        elif isinstance(val, dict):
+            for risk in RISKS:
+                m = val.get(risk)
+                if isinstance(m, str) and m.strip():
+                    out.append((f"{role}.{risk}", m))
+    return out
+
+
 def to_top() -> None:
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     os.chdir(top.stdout.strip() or ".")
@@ -90,22 +141,21 @@ def load() -> dict:
         bad.append("subagent_command must be a non-empty string")
     elif re.search(r"(?:^|\s)(?:-p|--print)(?:\s|$)|(?:^|\s)--model(?:=|\s|$)", cmd):
         bad.append(f"subagent_command is {cmd!r}; omit -p, --print, and --model because the kit adds --model <id> -p itself")
-    sm_raw = cfg["subagent_models"]
-    if isinstance(sm_raw, dict) and not set(sm_raw) - {"build", "review"} and all(isinstance(v, str) for v in sm_raw.values()):
-        sm_ok = True
-        sm: dict[str, str] = {"build": "", "review": "", **sm_raw}
-    else:
-        sm_ok = False
-        sm = {"build": "", "review": ""}
-        bad.append('subagent_models must be {"build": "<model>", "review": "<model>"}')
-    if sm_ok and cfg["subagents"] == "agy":
-        missing = [k for k in ("build", "review") if not sm[k].strip()]
-        if missing:
-            bad.append(f'subagents is "agy", so subagent_models must name non-empty {", ".join(missing)} (never rely on the agent\'s default model)')
+    sm, sm_ok, sm_errs = _check_subagent_models(cfg["subagent_models"], cfg["subagents"])
+    bad.extend(sm_errs)
     if not isinstance(cfg["review_model_differs"], bool):
         bad.append("review_model_differs must be true or false")
-    elif cfg["review_model_differs"] and sm_ok and sm["build"].strip() and sm["build"].strip() == sm["review"].strip():
-        bad.append(f'review_model_differs is true, so subagent_models.build and subagent_models.review cannot both be {sm["build"]!r}')
+    elif cfg["review_model_differs"] and sm_ok:
+        if isinstance(sm["build"], dict) or isinstance(sm["review"], dict):
+            for risk in RISKS:
+                b = (sm["build"][risk] if isinstance(sm["build"], dict) else sm["build"]).strip()
+                r = (sm["review"][risk] if isinstance(sm["review"], dict) else sm["review"]).strip()
+                if b and b == r:
+                    bad.append(f'review_model_differs is true, so subagent_models.build and subagent_models.review cannot both be {b!r} at {risk}')
+        else:
+            b = sm["build"].strip()
+            if b and b == sm["review"].strip():
+                bad.append(f'review_model_differs is true, so subagent_models.build and subagent_models.review cannot both be {b!r}')
     if not isinstance(cfg["bypass"], list):
         bad.append("bypass must be a list of commands")
     if not isinstance(cfg["assurance"], list):
@@ -128,10 +178,10 @@ def load() -> dict:
         except re.error as e:
             allowed_ok = False
             bad.append(f"subagent_models_allowed has {rx!r}, which is not a regex: {e}")
-    if sm_ok and allowed_ok and allowed_rx:
-        for role in ("build", "review"):
-            if sm[role].strip() and not any(p.search(sm[role]) for p in allowed_rx):
-                bad.append(f"subagent_models.{role} is {sm[role]!r}, which matches no regex in subagent_models_allowed")
+    if allowed_ok and allowed_rx:
+        for name, model in _model_entries(sm):
+            if not any(p.search(model) for p in allowed_rx):
+                bad.append(f"subagent_models.{name} is {model!r}, which matches no regex in subagent_models_allowed")
     for rx in cfg["test_commands"] if isinstance(cfg["test_commands"], list) else []:
         try:
             if isinstance(rx, str):  # a non-string is already reported above
@@ -203,7 +253,7 @@ def subagent_start(cfg: dict, kind: str, risk: str) -> str:
         raise ValueError(f'subagent_start requires subagents="agy", got {cfg.get("subagents")!r}')
     if kind not in ("build", "review"):
         raise ValueError(f'kind must be "build" or "review", got {kind!r}')
-    if risk not in ("R0", "R1", "R2"):
+    if risk not in RISKS:
         raise ValueError(f'risk must be "R0", "R1", or "R2", got {risk!r}')
     cmd = cfg.get("subagent_command", "")
     if not isinstance(cmd, str) or not cmd.strip():
