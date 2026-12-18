@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(os.path.dirname(HERE), "templates")
@@ -68,7 +69,9 @@ def fill(m: re.Match) -> str:
         return "ABC-57: Parent issue"
     if "R0, R1 or R2" in hint:
         return "R1"
-    if "1h or less" in hint:
+    if "quoted" in hint:
+        return '"filled"'
+    if "time budget" in hint:
         return "1h"
     if "haiku, sonnet, opus or fable" in hint:
         return "sonnet, a specified function"
@@ -216,6 +219,26 @@ def risk_pr_test() -> None:
         assert chk(r0, quick, {"not_code": ["\\.md$", "\\.json$"]}).strip() == "ok"
         assert chk(r0, quick, {"not_code": ["\\.md$"], "plans_dir": "src"}).strip() == "ok"  # under plans_dir
         assert chk("Risk: R1 because x", base, md).strip() == "ok"  # only R0 is held to it
+        # mutation_levels: a level outside the list needs no mutation result; "not-applicable" needs a no-code diff at R2, and at each listed level
+        no_mut = base.replace(na, "- mutation: ran fine")
+        r2only, both, dflt = {"mutation_levels": ["R2"], "not_code": ["\\.md$"]}, {"mutation_levels": ["R1", "R2"], "not_code": ["\\.md$"]}, {"not_code": ["\\.md$"]}
+        refused = '"mutation: not-applicable" is refused'
+        at(a_py=py.replace("x = 1", "x = 2"))
+        assert "no mutation result" in chk("Risk: R1 because x", no_mut, dflt)  # the default: R1 still needs a result
+        assert chk("Risk: R1 because x", no_mut, r2only).strip() == "ok"  # R2 only: R1 needs none
+        assert "no mutation result" in chk("Risk: R2 because x", no_mut, r2only)
+        assert refused not in chk("Risk: R1 because x", base, dflt)  # the default keeps R1's leniency on a code diff
+        assert refused not in chk("Risk: R1 because x", base, r2only)
+        for cfg_ in (dflt, r2only, both):  # R2 on a code diff
+            out = chk("Risk: R2 because x", base, cfg_)
+            assert refused in out and "src/a.py" in out, (cfg_, out)  # seeded fault: fails if the code check is dropped
+        assert refused in chk("Risk: R1 because x", base, both)  # a repo that lists R1 holds R1 to it
+        at(extra={"d.md": "docs\n"})  # a docs-only diff: not-applicable passes at every level
+        for cfg_ in (dflt, r2only, both):
+            for level in ("R1", "R2"):
+                out = chk(f"Risk: {level} because x", base, cfg_)
+                assert refused not in out and "no mutation result" not in out, (cfg_, level, out)
+        at(a_py=py.replace("x = 1", "x = 2"))
         assert chk("Risk: R1 because many numbers", quick.replace("Simplify: nothing to cut", "Simplify: x\n- Self-review, by a fresh opus context: x\n- Security review: x\n- Constitution: x")).strip() == "ok"
         # risk_r2 globs: R0 and R1 are refused naming the file and the glob; R2 passes
         at(ops_sh=sh.replace("echo a", "echo A"))
@@ -1063,7 +1086,7 @@ def sized(tmp: str, ests: list[str], kit: str = "0.14.6", ready: tuple = (), shi
     `twice` copies the plan as Plan 2."""
     repo, texts, check, tick = goal_fixture(tmp)
     base = f"{repo}/docs/plans/2026-01-01-t"
-    step = "1. filled Proves UC1. Model: sonnet, a specified function. Estimate: 1h. Risk: R1 because filled. Lands: main."
+    step = "1. filled Proves UC1. Model: sonnet, a specified function. Budget: 1h. Risk: R1 because filled. Lands: main."
     master = re.sub(r"Kit: [\d.]+\.", f"Kit: {kit}.", texts["master"], count=1)
     assert step in master, master
     master = master.replace(step, "\n".join(
@@ -1108,9 +1131,9 @@ def risk_test() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
         m = texts["master"]
-        step = "Estimate: 1h. Risk: R1 because filled. Lands: main."
+        step = "Budget: 1h. Risk: R1 because filled. Lands: main."
         assert step in m, m
-        kit = lambda v, risk: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", m.replace(step, f"Estimate: 1h.{risk} Lands: main.", 1), count=1)
+        kit = lambda v, risk: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", m.replace(step, f"Budget: 1h.{risk} Lands: main.", 1), count=1)
         assert '"Plan 1:' in check(master=kit(gated, "")) and "step 1 has no risk" in check(master=kit(gated, ""))
         assert 'has risk level "R3"' in check(master=kit(gated, " Risk: R3 because x."))
         assert "step 1 has no reason for R1" in check(master=kit(gated, " Risk: R1."))
@@ -1458,10 +1481,11 @@ def gate_test() -> None:
         n = iter(range(100))
         out = lambda *a, **k: sized(f"{tmp}/{next(n)}", *a, **k)
         for kit in ("0.14.5", "0.14.4"):
-            plain = out(["", "", "", ""], kit=kit)  # no estimates, no finished step
+            plain = out(["", "", "", ""], kit=kit)  # no budgets, no finished step: warns on missing budget, never fails
             busy = out(["5h", "5h", "5h", "5h"], kit=kit, ready=(1, 2))  # 20h, two finished and unshipped
-            assert busy == plain, (kit, busy, plain)
-            assert not re.search(r"estimate|totals|finished but not shipped|^next:", busy, re.M | re.I), (kit, busy)
+            assert "FAIL" not in plain and "FAIL" not in busy, (kit, plain, busy)
+            assert "warn:" in plain and "has no time budget" in plain, (kit, plain)
+            assert busy.strip() == "ok" and not re.search(r"estimate|totals|finished but not shipped|^next:|time budget", busy, re.M | re.I), (kit, busy)
         assert "no estimate" in out([""], kit="0.14.6"), "and the same goal on 0.14.6 is held to it"
 
 
@@ -2641,6 +2665,11 @@ def mutation_box_test() -> None:
         none = check({"mutation": "none"})
         assert "Assurance does not show mutation" not in none.stdout and none.stdout.count('note: mutation not checked') == 1, none.stdout
         assert "mutation is 'sometimes'" in check({"mutation": "sometimes"}).stderr or "mutation is 'sometimes'" in check({"mutation": "sometimes"}).stdout
+        assert cfg.DEFAULTS["mutation_levels"] == ["R1", "R2"]
+        for bad in (["R3"], "R2", [2], ["r2"]):  # a list of R0, R1 or R2 only
+            out = check({"mutation_levels": bad})
+            assert "mutation_levels is" in out.stderr + out.stdout, (bad, out)
+        assert "mutation_levels" not in (check({"mutation_levels": []}).stderr + check({"mutation_levels": ["R0", "R2"]}).stderr)
     # the evidence setting: a positive whole number, a bad one (or a key it has not) is refused and named
     assert cfg.DEFAULTS["evidence"] == {"r1_lines": 200}
     with tempfile.TemporaryDirectory() as repo:
@@ -3722,15 +3751,15 @@ def kit_flow_test() -> None:
         with open(f"{ev}/1.1.md", "w") as f:
             f.write(good.replace("- Constitution: cross-checked, clean\n", "- Constitution: cross-checked, clean\n" + owner) + LIVE_LINES)
         assert "UC1 is proven by no plan step" in check(master=m.replace("Proves UC1.", ""))
-        asks = lambda row: check(master=m.replace("| A1 | filled | UC1 |", row))
-        assert "A1 maps to no use case" in asks("| A1 | filled | later |")
-        assert "A1 maps to no use case" not in asks("| A1 | filled | dropped by Sam 2026-01-01 |")
-        assert "A1 maps to no use case" in asks("| A1 | filled | dropped by the agent |")
-        assert "A2 maps to no use case" in asks("| A1 | filled | UC1 |\n| A2 | make UC9 faster | |")
-        assert "A1 names UC77, which the Use cases table does not define" in asks("| A1 | filled | UC77 |")
-        assert "Asks row is not" in asks("| A1 | filled | UC1 |\n| A2 | x | later")
-        assert "Asks row is not" in asks("| A1 | filled | UC1 |\nA2 | x | later |")
-        assert '"## Asks" has no' in check(master=m.replace("| A1 | filled | UC1 |", ""))
+        asks = lambda row: check(master=m.replace('| A1 | "filled" | UC1 |', row))
+        assert "A1 maps to no use case" in asks('| A1 | "filled" | later |')
+        assert "A1 maps to no use case" not in asks('| A1 | "filled" | dropped by Sam 2026-01-01 |')
+        assert "A1 maps to no use case" in asks('| A1 | "filled" | dropped by the agent |')
+        assert "A2 maps to no use case" in asks('| A1 | "filled" | UC1 |\n| A2 | "make UC9 faster" | |')
+        assert "A1 names UC77, which the Use cases table does not define" in asks('| A1 | "filled" | UC77 |')
+        assert "Asks row is not" in asks('| A1 | "filled" | UC1 |\n| A2 | x | later')
+        assert "Asks row is not" in asks('| A1 | "filled" | UC1 |\nA2 | x | later |')
+        assert '"## Asks" has no' in check(master=m.replace('| A1 | "filled" | UC1 |', ""))
         assert "step names no model" in check(master=m.replace("Model: sonnet, a specified function.", ""))
         assert "step names no model" not in check(master=m.replace("Model: sonnet, a specified function.", "Model: haiku, a rename."))
         assert "names no orchestrator" in check(master=re.sub(r"Orchestrator: [^\n]*", "Orchestrator: someone", m))
@@ -3956,7 +3985,78 @@ def token_spend_test() -> None:
         assert "Claude $ per merged PR: 0.01 (window 7 days, 2 PRs)" in text, text
 
 
-TESTS += (token_spend_test,)
+def effort_test() -> None:
+    """Effort rules: a new goal enforces quoted asks and step time budgets (no size cap); an older goal only warns."""
+    cg = importlib.import_module("check-goal")
+    gated = ".".join(map(str, cg.EFFORT))
+    older = f"0.14.{cg.EFFORT[2] - 1}"
+    assert tuple(map(int, older.split("."))) < cg.EFFORT, (older, cg.EFFORT)
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m = texts["master"]
+        ask = '| A1 | "filled" | UC1 |'
+        step = "1. filled Proves UC1. Model: sonnet, a specified function. Budget: 1h. Risk: R1 because filled. Lands: main."
+        assert ask in m and step in m, m
+        kit = lambda v, text=m: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", text, count=1)
+
+        # New goal passing: straight quotes, curly quotes, Estimate:, bold Budget:, large step (6h) and 24h plan (no size cap).
+        assert check(master=kit(gated)).strip() == "ok"
+        assert check(master=kit(gated, m.replace(ask, "| A1 | \u201cbuild the feature\u201d | UC1 |"))).strip() == "ok"
+        assert check(master=kit(gated, m.replace(ask, '| A1 | "" "build the feature" | UC1 |'))).strip() == "ok"
+        assert check(master=kit(gated, m.replace("Budget: 1h.", "Estimate: 1h."))).strip() == "ok"
+        assert check(master=kit(gated, m.replace("Budget: 1h.", "**Budget:** 45m."))).strip() == "ok"
+        big = "\n".join(
+            f"{i}. filled Proves UC1. Model: sonnet, a specified function. Budget: 6h. Risk: R1 because filled. Lands: main."
+            for i in range(1, 5)
+        )
+        assert check(master=kit(gated, m.replace(step, big))).strip() == "ok"
+
+        # New goal failing each check.
+        for bad_ask in (
+            "| A1 | build the feature | UC1 |",
+            '| A1 | "" | UC1 |',
+            '| A1 | """ | UC1 |',
+            '| A1 | "" "" | UC1 |',
+            '| A1 | "" unquoted "" | UC1 |',
+            '| A1 | "   " | UC1 |',
+            "| A1 | \u201c\u201c\u201d | UC1 |",
+        ):
+            out = check(master=kit(gated, m.replace(ask, bad_ask)))
+            assert "FAIL: A1 does not quote the ask" in out, (bad_ask, out)
+        t0 = time.monotonic()
+        out = check(master=kit(gated, m.replace(ask, f'| A1 | "{"a" * 20000} | UC1 |')))
+        elapsed = time.monotonic() - t0
+        assert "FAIL: A1 does not quote the ask" in out and elapsed < 1.0, (elapsed, out)
+        for bad_step in (
+            "1. filled Proves UC1. Model: sonnet, a specified function. Risk: R1 because filled. Lands: main.",
+            "1. filled Proves UC1. Model: sonnet, a specified function. Budget: 0m. Risk: R1 because filled. Lands: main.",
+            "1. filled Proves UC1. Model: sonnet, a specified function. Budget: 0h. Risk: R1 because filled. Lands: main.",
+        ):
+            out = check(master=kit(gated, m.replace(step, bad_step)))
+            assert 'FAIL: "Plan 1:' in out and "has no time budget" in out, (bad_step, out)
+        # Seeded faults in existing gates are still caught on an effort goal.
+        for drop, needle in (
+            (" Risk: R1 because filled.", "has no risk"),
+            (" Lands: main.", "has no landing"),
+            (" Proves UC1.", "UC1 is proven by no plan step"),
+        ):
+            out = check(master=kit(gated, m.replace(drop, "")))
+            assert "FAIL:" in out and needle in out, (drop, out)
+
+        # Old goal warning (never fails): unquoted ask and missing budget only warn before EFFORT.
+        no_budget = m.replace(ask, "| A1 | unquoted ask | UC1 |").replace(" Budget: 1h.", "")
+        for old_m in (kit("0.14.5", no_budget), re.sub(r"Kit: [\d.]+\.", "", no_budget, count=1)):
+            out = check(master=old_m)
+            assert "FAIL" not in out and out.strip().endswith("ok"), out
+            assert "warn: A1 does not quote the ask" in out, out
+            assert 'warn: "Plan 1:' in out and "has no time budget" in out, out
+        old_unquoted = kit(older, m.replace(ask, "| A1 | unquoted ask | UC1 |"))
+        out = check(master=old_unquoted)
+        assert "FAIL" not in out and out.strip().endswith("ok"), out
+        assert "warn: A1 does not quote the ask" in out, out
+
+
+TESTS += (token_spend_test, effort_test)
 
 
 def main() -> None:

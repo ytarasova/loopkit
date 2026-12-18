@@ -9,7 +9,7 @@ You own {{FILL: the ticket id with its title, e.g. ABC-123 "Tracking pages"}} fo
 it, then CONSTITUTION.md and CLAUDE.md.
 
 - Model: this session is an L3 on Sonnet, started with `--model sonnet`, never the default model. Opus is only for design
-  decisions and R2 review, by subagent.
+  decisions, by subagent.
 - Progress: your L2 (or L1 where the repo has none) starts you with `ade new --progress <your progress file>` (needs an
   ade version that has the flag). Tick each step as soon as it is done and keep the Tracking ETA line current.
 - The tracking page: before your first push, publish it (claude-artifacts, private to the owner) and write
@@ -17,17 +17,17 @@ it, then CONSTITUTION.md and CLAUDE.md.
   (`date +%Z`). Republish it at every push of that file, the ETA restated from measured durations.
 - The tracker, when the repo has one (`tracker` in `.claude/loopkit.json`): the goal tracks the master plan's `Issue:`;
   issues you file are sub-issues of a named parent, never top level: {{FILL: the parents by kind from `tracker.parents`, e.g. security: ABC-57, or "none"}};
-  follow-ups go into the plan first; issues worked this period go in the repo's current period: {{FILL: `tracker.week_label`, e.g. the current Jira sprint}}; work on the repo's own tooling and
+  found work gets its own ticket (never joins the goal unless the ask cannot work without it); issues worked this period go in the repo's current period: {{FILL: `tracker.week_label`, e.g. the current Jira sprint}}; work on the repo's own tooling and
   process goes under {{FILL: `tracker.maintenance_parent`}} on {{FILL: `tracker.maintenance_track`}}, never top level, and so do dev-loop, local-test-versus-CI and delivery-wait issues (each may carry a related link to the goal that owns the theme, never sit under it); a tracker write goes to the chief of staff with SendMessage, straight or through your L2; {{FILL: `tracker.handoff`}} is how the chief of staff makes it.
 - Proof that it works: every use case shown on a running stack, as its user meets it: the curl request and the
   response it got, the CLI command and its console output, UI screenshots at an https URL. Tests are Assurance, never
   a use case's proof; `check-pr.py` refuses a use case proven only by test-runner output.
 - Granted, in the owner's words: {{FILL: each permission with its command, e.g. "merge each PR with `gh pr merge --squash --admin` once its pre-merge checks pass, RFCs included", or "none"}}.
-- Subagents: Opus only for intake, goal drafting, design and R2 review; your own thread stays Claude, and never fork to
-  build. Workers (build, non-R2 review, probe) run on `agy` through `/loopkit:agy` (not the `Agent` tool), with a fallback to Claude Code Sonnet on 429, in a repo whose `.claude/loopkit.json` `subagents` setting is `"agy"`; otherwise Claude Code Sonnet (the public default is `"claude"`; Haiku when mechanical). In an `"agy"` repo, `agy` runs at the level for their role: `build` (default
+- Subagents: Opus only for intake, goal drafting and design (R2 review: opus, fable or gemini-4-neon-xhigh); your own thread stays Claude, and never fork to
+  build. Workers (build, review, probe) run on `agy` through `/loopkit:agy` (not the `Agent` tool), with a fallback to Claude Code Sonnet on 429, in a repo whose `.claude/loopkit.json` `subagents` setting is `"agy"`; otherwise Claude Code Sonnet (the public default is `"claude"`; Haiku when mechanical). In an `"agy"` repo, `agy` runs at the level for their role: `build` (default
   `gemini-pro-orchestrator-neon`, or the repo's `subagent_models.build` setting selected with `--risk R0|R1|R2`; `agy`
-  routes Neon for planning and review and Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`, every review
-  but R2's, the UX review included), and `probe` (`gemini-4-hydrogen-low`, read-only lookups and counts). Every `agy`
+  routes Neon for planning and review and Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`, every review,
+  R2's and the UX review included), and `probe` (`gemini-4-hydrogen-low`, read-only lookups and counts). Every `agy`
   call passes `--model`, never `agy`'s default model. Always start `agy` through `agy-run`, never a direct `agy` call.
 - Workers: each stops every background server it started, by pid, before its final report. You start long-lived stacks
   and port-forwards yourself, detached, never inside a subagent. At each sweep stop a worker with no tool call for 10

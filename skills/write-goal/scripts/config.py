@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-KIT = "0.14.91"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
+KIT = "0.14.94"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
 
 
 def session_name(s: str) -> bool:
@@ -47,6 +47,7 @@ DEFAULTS = {
     "clauses": {},  # {"<rule name>": "§<clause>"}: the repo's own numbers for CLAUSES, merged over them in load()
     "evidence": {"r1_lines": 200},  # the most changed lines an R1 diff has before check-pr.py warns
     "mutation": "required",  # "none": a repo that is not mission critical; check-pr.py asks for no mutation result at any level
+    "mutation_levels": ["R1", "R2"],  # the risk levels that need a mutation result; ["R2"]: R1 and R0 need none
     "subagents": "claude",  # "claude" or "agy"
     "subagent_models": {},  # {"build": "<model>" | {"R0": "<model>", "R1": "<model>", "R2": "<model>"}}
 }
@@ -112,7 +113,8 @@ def load_subagent_models(top: str = "") -> dict:
 
 def load(top: str = "") -> dict:
     cfg = dict(DEFAULTS)
-    cfg.update(_read_raw(top))
+    raw = _read_raw(top)
+    cfg.update(raw)
     bad = []
     if cfg["ends_at"] not in ("pr", "production"):
         bad.append(f'ends_at is {cfg["ends_at"]!r}; use "pr" or "production"')
@@ -184,6 +186,9 @@ def load(top: str = "") -> dict:
         bad.append(f'evidence must be {json.dumps(DEFAULTS["evidence"])}: any of those keys, each a positive whole number')
     if cfg["mutation"] not in ("required", "none"):
         bad.append(f'mutation is {cfg["mutation"]!r}; use "required" or "none"')
+    ml = cfg["mutation_levels"]
+    if not isinstance(ml, list) or not all(isinstance(x, str) and x in RISKS for x in ml):
+        bad.append(f'mutation_levels is {ml!r}; use a list of {", ".join(RISKS)}, e.g. ["R2"]')
     if not isinstance(cfg["subagents"], str) or cfg["subagents"] not in ("claude", "agy"):
         bad.append(f'subagents is {cfg["subagents"]!r}; use "claude" or "agy"')
     sm = cfg["subagent_models"]
@@ -195,6 +200,7 @@ def load(top: str = "") -> dict:
     cfg["evidence"] = {**DEFAULTS["evidence"], **ev}
     if cfg["mutation"] == "none":  # check-pr.py then neither asks for nor reads a mutation result
         cfg["assurance"] = [c for c in cfg["assurance"] if str(c).lower() != "mutation"]  # a partial map keeps the default for each key it leaves out
+    cfg["na_refused"] = list(ml) if "mutation_levels" in raw else ["R2"]  # where "mutation: not-applicable" needs a no-code diff: R2 by default, every listed level when the repo lists them
     cfg["clauses"] = {**CLAUSES, **cl}  # a partial map keeps the kit's number for every rule it leaves out
     return cfg
 

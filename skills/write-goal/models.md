@@ -31,7 +31,7 @@ An L3 goal session may run on **Sonnet 5.5** (`new-goal.py --orchestrator "Sonne
 The master plan writes `Model: <haiku | sonnet | opus>` on every step, with its reason in a few words. The orchestrator
 dispatches each subagent on that model. Code-writing subagents (implement, fix, port, write tests) run on sonnet, or haiku
 for mechanical work. Opus or fable is for intake, goal drafting, design decisions (the design written before a build, a
-failed gate's diagnosis) and R2 review; the orchestrator session writes no code itself, review fixes included. `check-goal.py` fails a step on opus or
+failed gate's diagnosis); an R2 review runs on opus, fable or gemini-4-neon-xhigh; the orchestrator session writes no code itself, review fixes included. `check-goal.py` fails a step on opus or
 fable (from kit 0.14.5) unless its title starts with design, review, diagnose or orchestrate (after fresh-context, whole-*,
 final, ux or security) and the whole step before its `Model:` names no second build verb; a design word later in the line does not exempt it.
 
@@ -39,7 +39,7 @@ final, ux or security) and the whole step before its `Model:` names no second bu
 | --- | --- | --- |
 | haiku | Mechanical work with an output a script can check: a rename across files, a grep sweep, an inventory, collecting command output, rendering CLI pictures, running the checkers | Anything that decides, designs or reviews |
 | sonnet | Every build: a function and its tests, a screen from a design, a fix, a port, a cross-module change once its design is written, docs, an evidence walkthrough, most correctness reviews | Open design, a failure nobody understands yet |
-| opus | Intake, goal drafting, design written before a build (concurrency, data integrity, a migration, a cross-module change), a failed gate's diagnosis, an R2 review (its security and high-risk path reviews included) | Writing the code: a build is never on opus |
+| opus | Intake, goal drafting, design written before a build (concurrency, data integrity, a migration, a cross-module change), a failed gate's diagnosis, an R2 review (or gemini-4-neon-xhigh; security and high-risk path reviews included) | Writing the code: a build is never on opus |
 
 Fable is for design decisions. A step that needs it is a step the plan has not split or specified yet; split it, or write
 the design down first.
@@ -51,12 +51,12 @@ gemini name or level, and `gemini-cli`):
 | --- | --- |
 | `gemini-pro-orchestrator-neon` | the orchestrator |
 | `gemini-4-neon-high`, `gemini-4-hydrogen-high` | builds, for simple tasks |
-| `gemini-4-neon-xhigh` | non-R2 reviews |
+| `gemini-4-neon-xhigh` | reviews, R2 included |
 | `gemini-4-hydrogen-low` | probes |
 
 ## Reviewers and escalation
 
-- A reviewer runs on at least the implementer's model, and on opus for R2, a high-risk path (auth, data, money,
+- A reviewer runs on at least the implementer's model, and on opus, fable or gemini-4-neon-xhigh for R2, a high-risk path (auth, data, money,
   migrations, concurrency) included.
 - A build step whose review fails twice, or whose gate still fails after one fix, goes back to its design (written on opus),
   then is rebuilt on sonnet, never up to opus, recorded as a `Ruling:` with its cost. A haiku step that fails moves to sonnet.

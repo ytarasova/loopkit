@@ -2,6 +2,32 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.94
+
+Test only: the `a2a_daemon` cancel tests now wait for the "canceled" audit record instead of reading the audit once, which made them flaky on CI.
+
+## 0.14.93
+
+A `mutation_levels` setting in `.claude/loopkit.json` names the risk levels that need a mutation result, and `check-pr.py` no longer lets "mutation: not-applicable" through at R2 on a diff that has code.
+
+| Change | Where |
+| --- | --- |
+| `mutation_levels`: a list of R0, R1, R2 (default `["R1", "R2"]`, as before); a bad value is refused with the list named | `skills/write-goal/scripts/config.py` |
+| "mutation: not-applicable, <why>" passes at R2, and at each level a repo lists in `mutation_levels`, only when every changed file matches `not_code` or sits under `plans_dir`; otherwise "N of M killed". R1 keeps its leniency by default | `skills/write-goal/scripts/check-pr.py` |
+
+Upgrading: nothing to do for a repo that wants today's levels. A repo that wants mutation at R2 only sets `"mutation_levels": ["R2"]`. An R2 PR that wrote "mutation: not-applicable" on a code diff now needs "N of M killed".
+
+## 0.14.92
+
+Effort follows the ask and quality-at-speed rules across `write-goal`, `orchestrate`, `supervise` and `adopt`: goals quote the ask, estimate build hours and give each step a time budget with no size limit, preempt for the owner's ask, start first versions small, enforce one review and one fix round (always fixing open bug or security findings), keep the full local test suite in the loop within a `test_budget`, search earlier rulings before asking, report merged-and-live ETAs, and track per-goal build, review and wait hours in digests.
+
+| Change | Where |
+| --- | --- |
+| Replace fixed step/plan size caps, slow-gate skipping and two-round wording with effort-follows-the-ask (1–6), preemption, ETA wait-ratio check, small first PRs with branch dependents, `test_budget` (default 5m) and fast-test recipe, one loop per push / one per laptop / failing-files-only fix rounds, search earlier rulings first (7–12), and quality-at-speed rules (a–d) without increasing any file's line count. | `skills/write-goal/SKILL.md`, `skills/write-goal/references/tracking.md`, `skills/write-goal/templates/master.md`, `skills/write-goal/templates/progress.md`, `skills/write-goal/templates/brief.md`, `skills/write-goal/templates/report.md`, `skills/orchestrate/SKILL.md`, `skills/supervise/SKILL.md`, `skills/adopt/SKILL.md` |
+| Gate new goals (`EFFORT` version marker) in `check-goal.py` to require quoted asks in `## Asks` and a `Budget:` or `Estimate:` time budget per step without size limits, warn only on older goals, and add `effort_test` and seeded-fault gate coverage. | `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/test_goal_kit.py` |
+
+Upgrading: existing goals on earlier kit versions only warn on missing ask quotes or step time budgets; new goals must quote each ask and give every step a `Budget:` or `Estimate:` time budget.
+
 ## 0.14.91
 
 `agy` tasks in `a2a_daemon` now run through `agy acp` with a daemon-owned settings directory and a permission guard that allows only listed read commands and file-tool writes inside the working folder; every other tool request is refused.
