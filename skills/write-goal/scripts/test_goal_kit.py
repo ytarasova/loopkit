@@ -1168,6 +1168,20 @@ def step_model_1a_test() -> None:
         assert "1a. split" not in check(master=kit("0.14.22")), "an older kit's output is unchanged"
 
 
+def gemini_models_test() -> None:
+    """A step's Model line accepts the five confirmed gemini names as whole tokens, and no other gemini name."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m = texts["master"]
+        said = "step names no model"
+        on = lambda name: check(master=m.replace("Model: sonnet, a specified function.", f"Model: {name}, a specified function."))
+        for name in ("gemini-pro-orchestrator-neon", "gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-hydrogen-high", "gemini-4-hydrogen-low"):
+            assert said not in on(name), name
+        for name in ("gemini-cli", "gemini", "gemini-4-neon-low", "gemini-4-hydrogen-xhigh", "gemini-4-neon-xhigh-low", "gemini-4-neon-high/x",
+                     "gemini-4-neon-high:low", "gemini-4-neon-high.5", "gemini-4-neon-higher", "gemini-pro-orchestrator-neon-x"):
+            assert said in on(name), name
+
+
 def step_block_1a_test() -> None:
     """F8: from the 1a kit, a plan's steps end at a line starting with `**`, so a trailing bold paragraph is not part of the last step."""
     cpr = importlib.import_module("check-pr")
@@ -2748,7 +2762,7 @@ def quarantine_test() -> None:
 
 TESTS = (skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-         template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
+         template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, gemini_models_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 
 
 def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
