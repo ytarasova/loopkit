@@ -13,7 +13,7 @@ its parent by PID ancestry alone; pair this with a hook guard or secret.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-import ctypes, os, re, secrets, socket, stat, struct, subprocess, sys, threading, time
+import ctypes, errno, os, re, secrets, socket, stat, struct, subprocess, sys, threading, time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -59,6 +59,12 @@ class TmuxSnapshot:
     panes: Mapping[int, TmuxPane]
 
 @dataclass(frozen=True)
+class LevelRecord:
+    name: str
+    level: str
+    parent: str | None = None
+
+@dataclass(frozen=True)
 class RegisteredSession:
     session_id: str
     session_pid: int
@@ -72,6 +78,9 @@ class RegisteredSession:
     tmux_socket: str
     registered_at: float
     registered_mono: float = 0.0
+    name: str | None = None
+    level: str | None = None
+    parent: str | None = None
 
 @dataclass(frozen=True)
 class VerifiedCaller:
@@ -231,8 +240,8 @@ def list_tmux_panes(tmux_socket: str, *, timeout: float = SUBPROCESS_TIMEOUT) ->
         raise PeerIdentityError("tmux_error", "tmux returned no live panes or server pid")
     return TmuxSnapshot(socket_path=canonical, server_pid=server_pid, panes=panes)
 
-def resolve_level_session(tmux_session_name: str, level_dirs: Sequence[str] | None = None) -> str | None:
-    """Resolve a host-owned loopkit level session name if valid and owned by us."""
+def resolve_level_record(tmux_session_name: str, level_dirs: Sequence[str] | None = None) -> LevelRecord | None:
+    """Resolve a host-owned loopkit level record (name, level, parent) if valid and owned by us."""
     name = tmux_session_name[:-5] if tmux_session_name.endswith("~term") else tmux_session_name
     if not SESSION_NAME_RE.fullmatch(name) or name in (".", ".."):
         return None
@@ -240,18 +249,36 @@ def resolve_level_session(tmux_session_name: str, level_dirs: Sequence[str] | No
     for folder in dirs:
         try:
             fd = os.open(os.path.join(folder, name), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-            try:
-                fst = os.fstat(fd)
-                raw = os.read(fd, 65536).decode("utf-8", errors="replace") if stat.S_ISREG(fst.st_mode) and fst.st_uid == os.geteuid() else ""
-            finally:
-                os.close(fd)
+        except OSError as exc:
+            if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+                continue
+            return None
+        try:
+            fst = os.fstat(fd)
+            if not stat.S_ISREG(fst.st_mode) or fst.st_uid != os.geteuid():
+                return None
+            raw = os.read(fd, 65536).decode("utf-8", errors="replace")
         except OSError:
-            continue
+            return None
+        finally:
+            os.close(fd)
+        parsed: dict[str, str] = {}
         for line in raw.splitlines():
             key, eq, val = line.partition("=")
-            if eq and key == "LOOPKIT_LEVEL":
-                return name if LEVEL_RE.fullmatch(val.strip()) else None
+            if eq and key in ("LOOPKIT_LEVEL", "LOOPKIT_PARENT"):
+                parsed.setdefault(key, val)
+        level_val = parsed.get("LOOPKIT_LEVEL", "").strip()
+        if not LEVEL_RE.fullmatch(level_val):
+            return None
+        raw_parent = parsed.get("LOOPKIT_PARENT", "").strip()
+        parent_val = raw_parent if raw_parent and SESSION_NAME_RE.fullmatch(raw_parent) and raw_parent not in (".", "..") else None
+        return LevelRecord(name=name, level=level_val, parent=parent_val)
     return None
+
+def resolve_level_session(tmux_session_name: str, level_dirs: Sequence[str] | None = None) -> str | None:
+    """Resolve a host-owned loopkit level session name if valid and owned by us."""
+    rec = resolve_level_record(tmux_session_name, level_dirs)
+    return rec.name if rec is not None else None
 
 class PeerRegistry:
     """Thread-safe registry mapping verified process/pane roots to daemon-owned sessions."""
@@ -262,6 +289,18 @@ class PeerRegistry:
         self._lock = threading.Lock()
         self._by_pid: dict[int, RegisteredSession] = {}
         self._by_pane: dict[tuple[str, str], RegisteredSession] = {}
+
+    @property
+    def level_dirs(self) -> tuple[str, ...] | None:
+        return self._level_dirs
+
+    def list_sessions(self) -> tuple[RegisteredSession, ...]:
+        """Prune dead registered sessions against a fresh process snapshot and return live ones."""
+        snap_at = time.monotonic()
+        procs = snapshot_processes() if self._snapshot_fn is None else self._snapshot_fn()
+        with self._lock:
+            self._prune_dead_locked(procs, snap_at)
+            return tuple(self._by_pid.values())
 
     def _proc_matches(self, proc: ProcInfo | None, pid: int, start: int, pidver: int | None, cmd: str | None = None, *, live_pidver: bool = False) -> bool:
         if proc is None or proc.pid != pid or proc.start_time != start or (cmd is not None and proc.command != cmd):
@@ -331,7 +370,8 @@ class PeerRegistry:
             raise PeerIdentityError("intervening_agent", "nested agent detected between caller and session")
         session_proc, pane_proc = in_pane[agent_indices[0] if agent_indices else pane_idx], chain[pane_idx]
         pane_key = (snap.socket_path, pane.pane_id)
-        level_name = resolve_level_session(pane.session_name, self._level_dirs)
+        level_rec = resolve_level_record(pane.session_name, self._level_dirs)
+        level_name = level_rec.name if level_rec is not None else None
         self._check_cred_live(cred)
         with self._lock:
             self._prune_dead_locked(procs, snap_at)
@@ -341,7 +381,7 @@ class PeerRegistry:
                 raise PeerIdentityError("duplicate_pane", "tmux pane is already registered")
             if level_name is not None and any(reg.session_id == level_name for reg in self._by_pid.values()):
                 raise PeerIdentityError("duplicate_session", "level session is already registered")
-            session = RegisteredSession(session_id=level_name if level_name is not None else f"sess-{secrets.token_hex(8)}", session_pid=session_proc.pid, session_start_time=session_proc.start_time, session_pidversion=session_proc.pidversion, session_command=session_proc.command, pane_id=pane.pane_id, pane_pid=pane.pane_pid, pane_start_time=pane_proc.start_time, pane_pidversion=pane_proc.pidversion, tmux_socket=snap.socket_path, registered_at=time.time(), registered_mono=time.monotonic())
+            session = RegisteredSession(session_id=level_name if level_name is not None else f"sess-{secrets.token_hex(8)}", session_pid=session_proc.pid, session_start_time=session_proc.start_time, session_pidversion=session_proc.pidversion, session_command=session_proc.command, pane_id=pane.pane_id, pane_pid=pane.pane_pid, pane_start_time=pane_proc.start_time, pane_pidversion=pane_proc.pidversion, tmux_socket=snap.socket_path, registered_at=time.time(), registered_mono=time.monotonic(), name=level_rec.name if level_rec else None, level=level_rec.level if level_rec else None, parent=level_rec.parent if level_rec else None)
             self._by_pid[session.session_pid] = self._by_pane[pane_key] = session
         return (session, tuple(chain))
 

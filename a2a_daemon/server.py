@@ -16,7 +16,7 @@ import socket
 import stat
 import threading
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -362,6 +362,12 @@ class AuditLog:
         if permission is not None:
             record["permission"] = permission
         line = (json.dumps(record, separators=(",", ":")) + "\n").encode("utf-8")
+        with self._lock:
+            _write_all(self._fd, line)
+
+    def write_peer_event(self, record: Mapping[str, Any]) -> None:
+        payload: dict[str, Any] = {"time": datetime.now(timezone.utc).isoformat(), **record}
+        line = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
         with self._lock:
             _write_all(self._fd, line)
 
@@ -1177,8 +1183,11 @@ class DaemonRuntime:
     audit: AuditLog
     task_store: NoHistoryTaskStore
     executor: DaemonAgentExecutor
+    peer_server: Any = None
 
     def close(self) -> None:
+        if self.peer_server is not None:
+            self.peer_server.close()
         self.audit.close()
 
 
@@ -1375,16 +1384,37 @@ def build_uvicorn_config(
     )
 
 
-def serve(*, home: str | Path | None = None, port: int = DEFAULT_PORT) -> None:
-    """Run the localhost A2A daemon on 127.0.0.1:<port>."""
+def serve(
+    *,
+    home: str | Path | None = None,
+    port: int = DEFAULT_PORT,
+    tmux_socket: str | None = None,
+    level_dirs: Sequence[str] | None = None,
+) -> None:
+    """Run the localhost A2A daemon on 127.0.0.1:<port> and <home>/peer.sock."""
+    from a2a_daemon.registry import PeerSocketServer
+
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    peer_server: PeerSocketServer | None = None
     try:
         sock.bind((DEFAULT_HOST, port))
         sock.listen(64)
         actual_port = sock.getsockname()[1]
-        runtime = create_daemon(home=home, port=actual_port)
+        resolved_home = ensure_secure_dir(resolve_home(home))
+        peer_server = PeerSocketServer(
+            home=resolved_home,
+            tmux_socket=tmux_socket,
+            level_dirs=level_dirs,
+            defer_audit=True,
+        )
+        runtime = create_daemon(home=resolved_home, port=actual_port)
+        peer_server.set_audit(runtime.audit)
+        runtime.peer_server = peer_server
+        peer_server.start()
     except BaseException:
+        if peer_server is not None:
+            peer_server.close()
         sock.close()
         raise
     try:
