@@ -23,7 +23,7 @@ it, then CONSTITUTION.md and CLAUDE.md.
   for their role: `build` (`gemini-pro-orchestrator-neon`, default; `agy` routes Neon for planning and review and
   Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`, every review including the UX review), and `probe`
   (`gemini-4-hydrogen-low`, read-only lookups and counts); no other models are allowed. Every call passes `--model`,
-  never `agy`'s default model; your own thread stays Claude.
+  never `agy`'s default model; your own thread stays Claude. Always start `agy` through `agy-run`, never a direct `agy` call.
 - Files: you and every subagent you start change files only with the Read, Edit and Write tools; no `sed -i`, no python or node
   file writes, no heredocs, `>` or `>>` or `tee` into files. Bash runs programs only; a program's own output file (a test
   report, a build artifact) is fine. Put this rule in every subagent prompt.
