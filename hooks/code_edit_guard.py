@@ -23,7 +23,7 @@ import os  # noqa: E402
 import subprocess  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from level import GIT_SECONDS, level  # noqa: E402
+from level import GIT_SECONDS, LEVEL_MAP, level  # noqa: E402
 
 TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 ROUTE_CLAUDE = "Hand this to an epic: a Neon (agy), Sonnet or Opus goal session in its own worktree, started by the lead"
@@ -106,6 +106,16 @@ def own_worktree_code_allowed(cwd, top, git_dir, common, rel):
     return branch not in defaults
 
 
+def is_exempt(cfg, level_name, top, rel):
+    """Whether level_name is listed in the repo's code_edit_exempt setting (never exempts .git)."""
+    if top is None or rel == ".git" or rel.startswith(".git/"):
+        return False
+    raw = cfg.get("code_edit_exempt")
+    if not isinstance(raw, list):
+        return False
+    return level_name in {LEVEL_MAP[x] for x in raw if isinstance(x, str) and x in LEVEL_MAP}
+
+
 def judge(data):
     """The refusal reason for a hook input, or None."""
     ti = data.get("tool_input") or {}
@@ -119,6 +129,8 @@ def judge(data):
     path = os.path.realpath(os.path.join(cwd, file))
     allowed, cfg, top, git_dir, common, rel = check_write(path)
     if allowed:
+        return None
+    if is_exempt(cfg, lv["level"], top, rel):
         return None
     if lv["level"] == "L3" and own_worktree_code_allowed(cwd, top, git_dir, common, rel):
         return None

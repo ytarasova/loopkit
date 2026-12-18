@@ -299,6 +299,19 @@ class Guard(unittest.TestCase):
             self.assertEqual(self.refused(f"{self.repo}/src/x.py", env=L3, cwd=self.repo, guard=copied_guard), reason("L3"))
             self.allowed(f"{self.repo}/docs/plans/p.md", env=L3, cwd=self.repo, guard=copied_guard)
 
+    def test_code_edit_exempt_allows_listed_chief_and_refuses_unlisted(self):
+        chief = {"LOOPKIT_LEVEL": "chief", "LOOPKIT_SESSION": "x"}
+        l0 = {"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"}
+        repo_ok, _ = self._repo_with_settings(json.dumps({"code_edit_exempt": ["chief"]}))
+        self.allowed(f"{repo_ok}/src/x.py", env=chief, cwd=repo_ok)
+        self.allowed(f"{repo_ok}/src/x.py", env=l0, cwd=repo_ok)
+        self.refused(f"{repo_ok}/src/x.py", env=L2, cwd=repo_ok)
+        self.refused(f"{repo_ok}/.git/config", env=chief, cwd=repo_ok)
+        repo_no, _ = self._repo_with_settings(json.dumps({"code_edit_exempt": []}))
+        self.refused(f"{repo_no}/src/x.py", env=chief, cwd=repo_no)
+        repo_bad, _ = self._repo_with_settings(json.dumps({"code_edit_exempt": ["unknown"]}))
+        self.refused(f"{repo_bad}/src/x.py", env=chief, cwd=repo_bad)
+
 
 if __name__ == "__main__":
     unittest.main()

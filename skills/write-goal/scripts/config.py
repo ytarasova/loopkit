@@ -34,6 +34,7 @@ DEFAULTS = {
     "orchestrator": "Opus 5.5",  # the default; the intent recommends Opus 5.5 or Fable 5.2 per goal (models.md)
     "max_parallel": 5,
     "max_epics": MAX_EPICS,  # concurrent epics per lead (1..9); falls back to max_l3; enforced in ade
+    "code_edit_exempt": [],  # levels exempt from code_edit_guard (L0..L3, chief, lead, epic, worker)
     "runner": "",  # the one entry point for commands, e.g. "make", "rake", "./bin/dev"
     "bypass": [],  # backticked commands that skip the runner, e.g. ["npx", "bundle exec"]
     "goal_rules": {},  # {"text the goal must keep": "the rule it stands for"}
@@ -206,6 +207,9 @@ def load(top: str = "") -> dict:
             bad.append(f"{me_key} is {me!r}; use an integer from 1 to 9")
         else:
             cfg["max_epics"] = me
+    ex = cfg["code_edit_exempt"]
+    if not isinstance(ex, list) or not all(isinstance(x, str) and x in LEVEL_MAP for x in ex):
+        bad.append(f'code_edit_exempt is {ex!r}; use a list of {", ".join(LEVELS)}')
     if bad:
         sys.exit(f"{FILE}: " + "; ".join(bad))
     cfg["subagent_models"] = dict(sm) if isinstance(sm, dict) else {}
