@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import queue
+import subprocess
 import sys
 import threading
 import time
@@ -17,6 +18,12 @@ from typing import Any
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--initial-mode", default="default")
+    parser.add_argument("--omit-modes", action="store_true")
+    parser.add_argument("--fail-set-mode", action="store_true")
+    parser.add_argument("--advertise-model", action="store_true")
+    parser.add_argument("--fail-set-model", action="store_true")
+    parser.add_argument("--startup-pause-file", default=None)
+    parser.add_argument("--startup-pid-file", default=None)
     args, _ = parser.parse_known_args(argv)
 
     write_lock = threading.Lock()
@@ -147,22 +154,53 @@ def main(argv: list[str] | None = None) -> int:
 
         if method == "session/new":
             session_cwd = str(params.get("cwd") or session_cwd)
-            send_result(
-                req_id,
-                {
-                    "sessionId": session_id,
-                    "modes": {
-                        "currentModeId": current_mode,
-                        "availableModes": [
-                            {"id": "default", "name": "Default"},
-                            {"id": "auto", "name": "Auto"},
+            if args.startup_pid_file or args.startup_pause_file:
+                child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+                if args.startup_pid_file:
+                    Path(args.startup_pid_file).write_text(
+                        json.dumps({"pid": os.getpid(), "child_pid": child.pid}),
+                        encoding="utf-8",
+                    )
+                if args.startup_pause_file:
+                    deadline = time.monotonic() + 15.0
+                    while not Path(args.startup_pause_file).exists() and time.monotonic() < deadline:
+                        time.sleep(0.02)
+            resp_payload: dict[str, Any] = {"sessionId": session_id}
+            if not args.omit_modes:
+                resp_payload["modes"] = {
+                    "currentModeId": current_mode,
+                    "availableModes": [
+                        {"id": "default", "name": "Default"},
+                        {"id": "auto", "name": "Auto"},
+                    ],
+                }
+            if args.advertise_model:
+                resp_payload["configOptions"] = [
+                    {
+                        "id": "model",
+                        "name": "Model",
+                        "category": "model",
+                        "type": "select",
+                        "currentValue": "default",
+                        "options": [
+                            {"value": "default", "name": "Default"},
+                            {"value": "claude-opus-4", "name": "Opus"},
                         ],
-                    },
-                },
-            )
+                    }
+                ]
+            send_result(req_id, resp_payload)
             continue
 
         if method == "session/set_mode":
+            if args.fail_set_mode:
+                send_msg(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "error": {"code": -32000, "message": "set_mode failed"},
+                    }
+                )
+                continue
             new_mode = str(params.get("modeId") or current_mode)
             current_mode = new_mode
             mode_changes.append(new_mode)
@@ -170,6 +208,15 @@ def main(argv: list[str] | None = None) -> int:
             continue
 
         if method == "session/set_config_option":
+            if args.fail_set_model:
+                send_msg(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "error": {"code": -32000, "message": "set_config_option failed"},
+                    }
+                )
+                continue
             send_result(req_id, {"configOptions": []})
             continue
 
@@ -212,6 +259,7 @@ def main(argv: list[str] | None = None) -> int:
             if action == "inspect":
                 payload = {
                     "prompt": full_prompt,
+                    "argv": sys.argv,
                     "env_keys": sorted(os.environ.keys()),
                     "session_cwd": session_cwd,
                     "os_cwd": os.getcwd(),
@@ -297,7 +345,11 @@ def main(argv: list[str] | None = None) -> int:
 
             if action == "hang":
                 ready_file = directive.get("ready_file")
+                child_pid_file = directive.get("child_pid_file")
                 cancel_file_ref[0] = directive.get("cancel_file")
+                if child_pid_file:
+                    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+                    Path(child_pid_file).write_text(str(child.pid), encoding="utf-8")
                 if ready_file:
                     Path(ready_file).write_text(str(os.getpid()), encoding="utf-8")
                 while True:

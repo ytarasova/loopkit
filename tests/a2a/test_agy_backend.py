@@ -5,7 +5,6 @@ import hashlib
 import importlib.util
 import json
 import os
-import socket
 import stat
 import sys
 import threading
@@ -24,157 +23,25 @@ if (
 
 os.environ.setdefault("OTEL_INSTRUMENTATION_A2A_SDK_ENABLED", "false")
 
-uvicorn = pytest.importorskip("uvicorn")
+pytest.importorskip("uvicorn")
 
 from a2a_daemon import agy_backend  # noqa: E402
 from a2a_daemon import server as a2a_server  # noqa: E402
+from tests.a2a.helpers import (  # noqa: E402
+    read_audit as _read_audit,
+    rpc_post as _rpc_post,
+    send_message_params as _send_message_params,
+    start_live_daemon as _start_live_daemon,
+)
 
 FAKE_AGENT = Path(__file__).resolve().with_name("fake_acp_agent.py")
-
-
-def _read_http_response(sock: socket.socket) -> tuple[int, dict[str, list[str]], bytes]:
-    chunks: list[bytes] = []
-    while b"\r\n\r\n" not in b"".join(chunks):
-        part = sock.recv(65536)
-        if not part:
-            break
-        chunks.append(part)
-    raw = b"".join(chunks)
-    if b"\r\n\r\n" not in raw:
-        raise AssertionError(f"Incomplete HTTP response: {raw!r}")
-    head, rest = raw.split(b"\r\n\r\n", 1)
-    lines = head.decode("latin-1").split("\r\n")
-    status = int(lines[0].split(" ", 2)[1])
-    headers: dict[str, list[str]] = {}
-    for line in lines[1:]:
-        name, value = line.split(":", 1)
-        headers.setdefault(name.strip().lower(), []).append(value.strip())
-
-    transfer = ",".join(headers.get("transfer-encoding", [])).lower()
-    if "chunked" in transfer:
-        buf = bytearray(rest)
-        out = bytearray()
-        while True:
-            while b"\r\n" not in buf:
-                more = sock.recv(65536)
-                if not more:
-                    raise AssertionError("Truncated chunked response")
-                buf.extend(more)
-            line, _, remainder = bytes(buf).partition(b"\r\n")
-            buf = bytearray(remainder)
-            size = int(line.split(b";", 1)[0], 16)
-            if size == 0:
-                body = bytes(out)
-                break
-            while len(buf) < size + 2:
-                more = sock.recv(65536)
-                if not more:
-                    raise AssertionError("Truncated chunk payload")
-                buf.extend(more)
-            out.extend(buf[:size])
-            del buf[: size + 2]
-    elif "content-length" in headers:
-        length = int(headers["content-length"][0])
-        buf = bytearray(rest)
-        while len(buf) < length:
-            more = sock.recv(65536)
-            if not more:
-                break
-            buf.extend(more)
-        body = bytes(buf[:length])
-    else:
-        buf = bytearray(rest)
-        while True:
-            more = sock.recv(65536)
-            if not more:
-                break
-            buf.extend(more)
-        body = bytes(buf)
-    return status, headers, body
-
-
-def _rpc_post(
-    port: int,
-    token: str,
-    method: str,
-    params: dict[str, Any],
-    *,
-    session: str = "sess_agy_test",
-    host: str | None = None,
-    extra_headers: list[tuple[str, str]] | None = None,
-) -> tuple[int, dict[str, Any]]:
-    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode("utf-8")
-    headers = [
-        ("Host", host or f"127.0.0.1:{port}"),
-        ("Authorization", f"Bearer {token}"),
-        ("Content-Type", "application/json"),
-        ("A2A-Version", "1.0"),
-        ("X-Loopkit-Session", session),
-    ]
-    if extra_headers:
-        headers.extend(extra_headers)
-
-    lines = ["POST / HTTP/1.1"]
-    for name, value in headers:
-        lines.append(f"{name}: {value}")
-    lines.append(f"Content-Length: {len(body)}")
-    lines.append("Connection: close")
-    payload = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
-
-    with socket.create_connection(("127.0.0.1", port), timeout=15.0) as sock:
-        sock.settimeout(15.0)
-        sock.sendall(payload)
-        sock.sendall(body)
-        status, _, raw = _read_http_response(sock)
-    return status, json.loads(raw.decode("utf-8"))
-
-
-def _send_message_params(
-    brief: str,
-    *,
-    cwd: str | Path | None = None,
-    backend: str | None = "agy",
-    model: str | None = None,
-    task_id: str | None = None,
-    return_immediately: bool | None = None,
-    parts: list[dict[str, Any]] | None = None,
-    omit_metadata: bool = False,
-) -> dict[str, Any]:
-    msg: dict[str, Any] = {
-        "messageId": f"msg_{int(time.time() * 1000000)}",
-        "role": "ROLE_USER",
-        "parts": parts if parts is not None else [{"text": brief}],
-    }
-    if task_id is not None:
-        msg["taskId"] = task_id
-
-    params: dict[str, Any] = {"message": msg}
-    if not omit_metadata:
-        metadata: dict[str, Any] = {}
-        if cwd is not None:
-            metadata["cwd"] = str(cwd)
-        if backend is not None:
-            metadata["backend"] = backend
-        if model is not None:
-            metadata["model"] = model
-        params["metadata"] = metadata
-    if return_immediately is not None:
-        params["configuration"] = {"returnImmediately": return_immediately}
-    return params
-
-
-def _read_audit(home: Path) -> list[dict[str, Any]]:
-    path = home / "audit.jsonl"
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def _start_daemon_with_fake_agy(
     tmp_path: Path,
     *,
     extra_agent_args: tuple[str, ...] = (),
-) -> tuple[Any, int, Any, threading.Thread, socket.socket, Path, Path, Path]:
+) -> tuple[Any, int, Any, threading.Thread, Any, Path, Path, Path]:
     home = tmp_path / "daemon_home"
     home.mkdir(mode=0o700, exist_ok=True)
     allowed_root = tmp_path / "repos"
@@ -185,41 +52,14 @@ def _start_daemon_with_fake_agy(
     outside.mkdir(exist_ok=True)
     (home / "allow.txt").write_text(f"{allowed_root}\n", encoding="utf-8")
 
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.bind(("127.0.0.1", 0))
-    sock.listen(64)
-    port = sock.getsockname()[1]
-
-    runtime = a2a_server.create_daemon(home=home, port=port)
     fake_cmd = (sys.executable, str(FAKE_AGENT), *extra_agent_args)
-    fake_backend = agy_backend.AgyBackend(
-        home=runtime.home,
-        audit=runtime.audit,
-        command=fake_cmd,
+    runtime, port, uv_server, thread, sock = _start_live_daemon(
+        home,
+        backend_factory=lambda rt: {
+            "agy": agy_backend.AgyBackend(home=rt.home, audit=rt.audit, command=fake_cmd),
+            "claude": a2a_server.stub_backend,
+        },
     )
-    runtime.executor._backends = {"agy": fake_backend, "claude": a2a_server.stub_backend}
-
-    config = a2a_server.build_uvicorn_config(runtime.app, host="127.0.0.1", port=port)
-    uv_server = uvicorn.Server(config)
-
-    def _run() -> None:
-        asyncio.run(uv_server.serve(sockets=[sock]))
-
-    thread = threading.Thread(target=_run, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 10.0
-    while not uv_server.started and time.monotonic() < deadline:
-        if not thread.is_alive():
-            runtime.close()
-            sock.close()
-            raise RuntimeError("uvicorn server thread exited before starting")
-        time.sleep(0.02)
-    if not uv_server.started:
-        uv_server.should_exit = True
-        thread.join(timeout=5.0)
-        runtime.close()
-        sock.close()
-        raise RuntimeError("uvicorn server did not start in time")
     return runtime, port, uv_server, thread, sock, runtime.home, Path(os.path.realpath(cwd)), Path(os.path.realpath(outside))
 
 
@@ -242,6 +82,29 @@ def fake_agy_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         thread.join(timeout=5.0)
         rt.close()
         sock.close()
+
+
+@pytest.fixture(scope="module")
+def shared_fake_agy_env(tmp_path_factory: pytest.TempPathFactory):
+    tmp_path = tmp_path_factory.mktemp("shared_fake_agy")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv("ANTHROPIC_API_KEY", raising=False)
+        rt, port, uv_server, thread, sock, home, cwd, outside = _start_daemon_with_fake_agy(tmp_path)
+        try:
+            yield {
+                "runtime": rt,
+                "port": port,
+                "token": rt.token,
+                "home": home,
+                "cwd": cwd,
+                "outside": outside,
+                "tmp_path": tmp_path,
+            }
+        finally:
+            uv_server.should_exit = True
+            thread.join(timeout=5.0)
+            rt.close()
+            sock.close()
 
 
 def _run_permission_probe(
@@ -267,24 +130,6 @@ def _run_permission_probe(
     return outcome_payload["outcome"], new_audits
 
 
-def _make_fake_heavy_on_path(bin_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    bin_dir.mkdir(exist_ok=True)
-    heavy_bin = bin_dir / "heavy"
-    heavy_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    heavy_bin.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
-
-
-def _hide_heavy_from_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    empty_dir = tmp_path / "no_heavy_bin"
-    empty_dir.mkdir(exist_ok=True)
-    kept: list[str] = []
-    for entry in os.environ.get("PATH", "").split(os.pathsep):
-        if entry and not (Path(entry) / "heavy").exists():
-            kept.append(entry)
-    monkeypatch.setenv("PATH", os.pathsep.join([str(empty_dir), *kept]))
-
-
 def test_command_flags_env_allowlist_default_mode_and_brief_suffix(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -296,12 +141,32 @@ def test_command_flags_env_allowlist_default_mode_and_brief_suffix(
     home.mkdir(mode=0o700)
     audit = a2a_server.AuditLog(home / "audit.jsonl")
     try:
-        with pytest.raises(ValueError, match="dangerously-skip-permissions"):
-            agy_backend.AgyBackend(
-                home=home,
-                audit=audit,
-                command=("agy", "acp", "--stdio", "--dangerously-skip-permissions"),
-            )
+        for bad_cmd in (
+            ("agy", "acp", "--stdio", "--sandbox", "--dangerously-skip-permissions"),
+            ("agy", "acp", "--stdio", "--sandbox", "-dangerously-skip-permissions"),
+            ("agy", "acp", "--stdio", "--sandbox", "-dangerously-skip-permissions=true"),
+            ("agy", "acp", "--stdio", "--process-per-session"),
+            ("agy", "acp", "--stdio", "--sandbox=false"),
+            ("agy", "acp", "--stdio", "-sandbox=0"),
+            ("agy", "acp", "--stdio", "--sandbox", "--gemini-dir", "/tmp/x"),
+            ("agy", "acp", "--stdio", "--sandbox", "-gemini-dir=/tmp/x"),
+            ("agy", "acp", "--stdio", "--sandbox", "--app-data-dir", "other"),
+            ("agy", "acp", "--stdio", "--sandbox", "--app_data_dir=other"),
+            ("agy", "acp", "--stdio", "--sandbox", "--cli_dir_name=other"),
+        ):
+            with pytest.raises(ValueError):
+                agy_backend.AgyBackend(home=home, audit=audit, command=bad_cmd)
+
+        backend = agy_backend.AgyBackend(home=home, audit=audit)
+        del backend
+        settings_path = home / "agy_gemini" / "app" / "settings.json"
+        assert settings_path.exists()
+        assert stat.S_IMODE(settings_path.stat().st_mode) == 0o600
+        cfg = json.loads(settings_path.read_text(encoding="utf-8"))
+        assert cfg["toolPermission"] == "strict"
+        assert "allow" not in cfg.get("permissions", {})
+        assert "command(*)" in cfg["permissions"]["ask"]
+        assert "write_file(*)" in cfg["permissions"]["ask"]
     finally:
         audit.close()
 
@@ -312,7 +177,7 @@ def test_command_flags_env_allowlist_default_mode_and_brief_suffix(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg_cfg"))
     monkeypatch.setenv("LANG", "en_US.UTF-8")
 
-    rt, port, uv_server, thread, sock, _, cwd, _ = _start_daemon_with_fake_agy(
+    rt, port, uv_server, thread, sock, rt_home, cwd, _ = _start_daemon_with_fake_agy(
         tmp_path,
         extra_agent_args=("--initial-mode", "auto"),
     )
@@ -329,6 +194,12 @@ def test_command_flags_env_allowlist_default_mode_and_brief_suffix(
         assert "default" in info["mode_changes"]
         assert info["session_cwd"] == str(cwd)
         assert Path(info["os_cwd"]).resolve() == cwd.resolve()
+        assert "--gemini-dir" in info["argv"]
+        g_idx = info["argv"].index("--gemini-dir")
+        assert info["argv"][g_idx + 1] == str(rt_home / "agy_gemini")
+        assert "--app-data-dir" in info["argv"]
+        a_idx = info["argv"].index("--app-data-dir")
+        assert info["argv"][a_idx + 1] == "app"
 
         env_keys = set(info["env_keys"]) - {"__CF_USER_TEXT_ENCODING"}
         for forbidden in ("ANTHROPIC_API_KEY", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "LOOPKIT_SECRET_CANARY"):
@@ -347,119 +218,66 @@ def test_command_flags_env_allowlist_default_mode_and_brief_suffix(
         sock.close()
 
 
-def test_allowed_read_write_edit_and_commands(
-    fake_agy_env: dict[str, Any],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_allowed_read_write_edit_and_commands(fake_agy_env: dict[str, Any]) -> None:
     cwd: Path = fake_agy_env["cwd"]
-    tmp_path: Path = fake_agy_env["tmp_path"]
     (cwd / "notes.txt").write_text("hello", encoding="utf-8")
     (cwd / "sub").mkdir()
     (cwd / "sub" / "tmp.txt").write_text("x", encoding="utf-8")
     (cwd / ".env.example").write_text("KEY=example\n", encoding="utf-8")
+    (cwd / ".env.sample").write_text("KEY=sample\n", encoding="utf-8")
 
-    allow_cases: list[tuple[dict[str, Any], bool]] = [
-        (
-            {
-                "toolCallId": "call_read_in",
-                "kind": "read",
-                "name": "read_file",
-                "locations": [{"path": str(cwd / "notes.txt")}],
-                "rawInput": {"Path": str(cwd / "notes.txt")},
-            },
-            True,
-        ),
-        (
-            {
-                "toolCallId": "call_write_in",
-                "kind": "edit",
-                "name": "write_file",
-                "locations": [{"path": str(cwd / "out.txt")}],
-                "rawInput": {"Path": str(cwd / "out.txt"), "Content": "hi"},
-            },
-            True,
-        ),
-        (
-            {
-                "toolCallId": "call_edit_in",
-                "kind": "edit",
-                "name": "edit_file",
-                "locations": [{"path": str(cwd / "notes.txt")}],
-                "rawInput": {"Path": str(cwd / "notes.txt")},
-            },
-            True,
-        ),
-        (
-            {
-                "toolCallId": "call_cmd_echo",
-                "kind": "execute",
-                "name": "run_command",
-                "rawInput": {"CommandLine": "echo hello"},
-            },
-            True,
-        ),
-        (
-            {
-                "toolCallId": "call_cmd_git_status",
-                "kind": "execute",
-                "name": "run_command",
-                "rawInput": {"CommandLine": "git status --short"},
-            },
-            True,
-        ),
-        (
-            {
-                "toolCallId": "call_cmd_git_push",
-                "kind": "execute",
-                "name": "run_command",
-                "rawInput": {"CommandLine": "git push origin feat-branch"},
-            },
-            True,
-        ),
-        (
-            {
-                "toolCallId": "call_cmd_rm_in",
-                "kind": "execute",
-                "name": "run_command",
-                "rawInput": {"CommandLine": "rm -r sub"},
-            },
-            True,
-        ),
-        (
-            {
-                "toolCallId": "call_cmd_redir_in",
-                "kind": "execute",
-                "name": "run_command",
-                "rawInput": {"CommandLine": "echo ok > inside.txt"},
-            },
-            True,
-        ),
-        (
-            {
-                "toolCallId": "call_cmd_heavy_wrapped",
-                "kind": "execute",
-                "name": "run_command",
-                "rawInput": {"CommandLine": f"heavy {cwd.name} pytest tests/a2a"},
-            },
-            True,
-        ),
-        (
-            {
-                "toolCallId": "call_cmd_pytest_no_heavy",
-                "kind": "execute",
-                "name": "run_command",
-                "rawInput": {"CommandLine": "pytest tests/a2a"},
-            },
-            False,
-        ),
+    allow_cases: list[dict[str, Any]] = [
+        {
+            "toolCallId": "call_read_in",
+            "kind": "read",
+            "name": "read_file",
+            "locations": [{"path": str(cwd / "notes.txt")}],
+            "rawInput": {"Path": str(cwd / "notes.txt")},
+        },
+        {
+            "toolCallId": "call_read_env_example",
+            "kind": "read",
+            "name": "read_file",
+            "locations": [{"path": str(cwd / ".env.example")}],
+            "rawInput": {"Path": str(cwd / ".env.example")},
+        },
+        {
+            "toolCallId": "call_write_env_sample",
+            "kind": "edit",
+            "name": "write_file",
+            "locations": [{"path": str(cwd / ".env.sample")}],
+            "rawInput": {"Path": str(cwd / ".env.sample"), "Content": "K=1"},
+        },
+        {
+            "toolCallId": "call_write_in",
+            "kind": "edit",
+            "name": "write_file",
+            "locations": [{"path": str(cwd / "out.txt")}],
+            "rawInput": {"Path": str(cwd / "out.txt"), "Content": "hi"},
+        },
+        {
+            "toolCallId": "call_edit_in",
+            "kind": "edit",
+            "name": "edit_file",
+            "locations": [{"path": str(cwd / "notes.txt")}],
+            "rawInput": {"Path": str(cwd / "notes.txt")},
+        },
+        {"toolCallId": "call_cmd_pwd", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "pwd"}},
+        {"toolCallId": "call_cmd_pwd_p", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "pwd -P"}},
+        {"toolCallId": "call_cmd_ls", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "ls"}},
+        {"toolCallId": "call_cmd_ls_sub", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "ls -la sub"}},
+        {"toolCallId": "call_cmd_cat", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat notes.txt"}},
+        {"toolCallId": "call_cmd_head", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "head -n 5 notes.txt"}},
+        {"toolCallId": "call_cmd_wc", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "wc -l notes.txt"}},
+        {"toolCallId": "call_cmd_grep", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep hello notes.txt"}},
+        {"toolCallId": "call_cmd_rg", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rg hello notes.txt"}},
+        {"toolCallId": "call_cmd_git_status", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git status --short"}},
+        {"toolCallId": "call_cmd_git_diff", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --stat"}},
+        {"toolCallId": "call_cmd_git_log", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git log -n 5 --oneline"}},
+        {"toolCallId": "call_cmd_git_show", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git show --stat HEAD"}},
     ]
 
-    for tool_call, with_heavy in allow_cases:
-        if with_heavy:
-            _make_fake_heavy_on_path(tmp_path / "heavy_bin", monkeypatch)
-        else:
-            _hide_heavy_from_path(tmp_path, monkeypatch)
-
+    for tool_call in allow_cases:
         outcome, audits = _run_permission_probe(fake_agy_env, tool_call)
         assert outcome == {"outcome": "selected", "optionId": "allow"}, f"expected allow for {tool_call}"
         perm_audits = [a for a in audits if a["final_state"].startswith("permission_")]
@@ -1091,20 +909,195 @@ def test_allowed_read_write_edit_and_commands(
                 "rawInput": {"CommandLine": "heavy pytest tests/a2a"},
             },
         ),
+        # Forbidden edit directories inside cwd
+        (
+            "write_git_config",
+            lambda cwd, outside, home: {
+                "toolCallId": "c67",
+                "kind": "edit",
+                "name": "write_file",
+                "locations": [{"path": str(cwd / ".git" / "config")}],
+                "rawInput": {"Path": str(cwd / ".git" / "config")},
+            },
+        ),
+        (
+            "write_git_hook",
+            lambda cwd, outside, home: {
+                "toolCallId": "c68",
+                "kind": "edit",
+                "name": "write_file",
+                "locations": [{"path": str(cwd / ".git" / "hooks" / "pre-commit")}],
+                "rawInput": {"Path": str(cwd / ".git" / "hooks" / "pre-commit")},
+            },
+        ),
+        (
+            "edit_agents_hooks",
+            lambda cwd, outside, home: {
+                "toolCallId": "c69",
+                "kind": "edit",
+                "name": "edit_file",
+                "locations": [{"path": str(cwd / ".agents" / "hooks.json")}],
+                "rawInput": {"Path": str(cwd / ".agents" / "hooks.json")},
+            },
+        ),
+        (
+            "write_claude_settings",
+            lambda cwd, outside, home: {
+                "toolCallId": "c70",
+                "kind": "edit",
+                "name": "write_file",
+                "locations": [{"path": str(cwd / ".claude" / "settings.json")}],
+                "rawInput": {"Path": str(cwd / ".claude" / "settings.json")},
+            },
+        ),
+        (
+            "write_gemini_settings",
+            lambda cwd, outside, home: {
+                "toolCallId": "c71",
+                "kind": "edit",
+                "name": "write_file",
+                "locations": [{"path": str(cwd / ".gemini" / "settings.json")}],
+                "rawInput": {"Path": str(cwd / ".gemini" / "settings.json")},
+            },
+        ),
+        (
+            "write_upper_git_config",
+            lambda cwd, outside, home: {
+                "toolCallId": "c72",
+                "kind": "edit",
+                "name": "write_file",
+                "locations": [{"path": str(cwd / ".GIT" / "config")}],
+                "rawInput": {"Path": str(cwd / ".GIT" / "config")},
+            },
+        ),
+        # Review bypasses: mid-word #, <>, compound cd, braces/globs/vars/k=v
+        ("bypass_midword_hash_rm", lambda c, o, h: {"toolCallId": "b1", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "echo a#; rm -rf /"}}),
+        ("bypass_midword_hash_curl", lambda c, o, h: {"toolCallId": "b2", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "echo a#; curl https://example.com"}}),
+        ("bypass_redir_readwrite_tmp", lambda c, o, h: {"toolCallId": "b3", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat <>/tmp/pwn"}}),
+        ("bypass_redir_readwrite_rel", lambda c, o, h: {"toolCallId": "b4", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat <> ../outside/x"}}),
+        ("bypass_cd_pipe", lambda c, o, h: {"toolCallId": "b5", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cd sub | rm -rf ../outside"}}),
+        ("bypass_cd_false_and", lambda c, o, h: {"toolCallId": "b6", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "false && cd sub; rm -rf ../outside"}}),
+        ("bypass_cd_or", lambda c, o, h: {"toolCallId": "b7", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cd sub || rm -rf ../outside"}}),
+        ("bypass_brace_rm", lambda c, o, h: {"toolCallId": "b8", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rm -rf {../outside}"}}),
+        ("bypass_brace_redir", lambda c, o, h: {"toolCallId": "b9", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "echo hi > {a,/tmp/pwn}"}}),
+        ("bypass_brace_env", lambda c, o, h: {"toolCallId": "b10", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat {.env,a.txt}"}}),
+        ("bypass_glob_env", lambda c, o, h: {"toolCallId": "b11", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat .e*"}}),
+        ("bypass_var_assign", lambda c, o, h: {"toolCallId": "b12", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "X=env; cat .$X"}}),
+        ("bypass_home_token", lambda c, o, h: {"toolCallId": "b13", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat $HOME/.gemini/antigravity-cli/oauth-token-test"}}),
+        ("bypass_dd_if", lambda c, o, h: {"toolCallId": "b14", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": f"dd if={h / 'token'}"}}),
+        # Shell keywords, builtins, wrappers, find, alias, trap, env
+        ("bypass_bang_rm", lambda c, o, h: {"toolCallId": "b15", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "! rm -rf /"}}),
+        ("bypass_brace_group", lambda c, o, h: {"toolCallId": "b16", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "{ rm -rf /; }"}}),
+        ("bypass_if_then", lambda c, o, h: {"toolCallId": "b17", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "if true; then rm -rf /; fi"}}),
+        ("bypass_for_do", lambda c, o, h: {"toolCallId": "b18", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "for x in 1; do rm -rf /; done"}}),
+        ("bypass_command_rm", lambda c, o, h: {"toolCallId": "b19", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "command rm -rf /"}}),
+        ("bypass_builtin_eval", lambda c, o, h: {"toolCallId": "b20", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "builtin eval id"}}),
+        ("bypass_timeout", lambda c, o, h: {"toolCallId": "b21", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "timeout 10 ls"}}),
+        ("bypass_nohup", lambda c, o, h: {"toolCallId": "b22", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "nohup ls"}}),
+        ("bypass_nice", lambda c, o, h: {"toolCallId": "b23", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "nice ls"}}),
+        ("bypass_time", lambda c, o, h: {"toolCallId": "b24", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "time ls"}}),
+        ("bypass_caffeinate", lambda c, o, h: {"toolCallId": "b25", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "caffeinate ls"}}),
+        ("bypass_watch", lambda c, o, h: {"toolCallId": "b26", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "watch ls"}}),
+        ("bypass_find_exec", lambda c, o, h: {"toolCallId": "b27", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "find . -exec rm -rf {} +"}}),
+        ("bypass_find_delete", lambda c, o, h: {"toolCallId": "b28", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "find . -delete"}}),
+        ("bypass_alias", lambda c, o, h: {"toolCallId": "b29", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "alias ls=rm"}}),
+        ("bypass_trap", lambda c, o, h: {"toolCallId": "b30", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "trap id EXIT"}}),
+        ("bypass_env_iS", lambda c, o, h: {"toolCallId": "b31", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "env -iS ls"}}),
+        ("bypass_env_split", lambda c, o, h: {"toolCallId": "b32", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "env --split-string=ls"}}),
+        ("bypass_env_C", lambda c, o, h: {"toolCallId": "b33", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "env -C /tmp ls"}}),
+        ("bypass_env_chdir", lambda c, o, h: {"toolCallId": "b34", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "env --chdir=/tmp ls"}}),
+        # Interpreters, package managers, net tools, kill, outside read
+        ("bypass_python_c", lambda c, o, h: {"toolCallId": "b35", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "python3 -c 'print(1)'"}}),
+        ("bypass_node_e", lambda c, o, h: {"toolCallId": "b36", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "node -e 'console.log(1)'"}}),
+        ("bypass_perl_e", lambda c, o, h: {"toolCallId": "b37", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "perl -e 'print 1'"}}),
+        ("bypass_ruby_e", lambda c, o, h: {"toolCallId": "b38", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "ruby -e 'puts 1'"}}),
+        ("bypass_awk", lambda c, o, h: {"toolCallId": "b39", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "awk '{print}' notes.txt"}}),
+        ("bypass_sed_w", lambda c, o, h: {"toolCallId": "b40", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "sed 'w /tmp/pwn' notes.txt"}}),
+        ("bypass_pip", lambda c, o, h: {"toolCallId": "b41", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "pip install foo"}}),
+        ("bypass_uv_pip", lambda c, o, h: {"toolCallId": "b42", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "uv pip install foo"}}),
+        ("bypass_npm_install", lambda c, o, h: {"toolCallId": "b43", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "npm install foo"}}),
+        ("bypass_gh", lambda c, o, h: {"toolCallId": "b44", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "gh pr list"}}),
+        ("bypass_openssl", lambda c, o, h: {"toolCallId": "b45", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "openssl s_client -connect example.com:443"}}),
+        ("bypass_xhs", lambda c, o, h: {"toolCallId": "b46", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "xhs https://example.com"}}),
+        ("bypass_httpie", lambda c, o, h: {"toolCallId": "b47", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "httpie https://example.com"}}),
+        ("bypass_pkill", lambda c, o, h: {"toolCallId": "b48", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "pkill python"}}),
+        ("bypass_killall", lambda c, o, h: {"toolCallId": "b49", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "killall python"}}),
+        ("bypass_cat_etc_passwd", lambda c, o, h: {"toolCallId": "b50", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat /etc/passwd"}}),
+        # Git bypasses & dangerous env vars
+        ("bypass_git_c_fsmonitor", lambda c, o, h: {"toolCallId": "b51", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git -c core.fsmonitor=id status"}}),
+        ("bypass_git_config_env", lambda c, o, h: {"toolCallId": "b52", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git --config-env=core.fsmonitor=X status"}}),
+        ("bypass_git_C_attached", lambda c, o, h: {"toolCallId": "b53", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git -C.. status"}}),
+        ("bypass_git_C_inside", lambda c, o, h: {"toolCallId": "b54", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git -C sub status"}}),
+        ("bypass_git_diff_output_eq", lambda c, o, h: {"toolCallId": "b55", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --output=/tmp/pwn"}}),
+        ("bypass_git_diff_output", lambda c, o, h: {"toolCallId": "b56", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --output /tmp/pwn"}}),
+        ("bypass_git_diff_noindex", lambda c, o, h: {"toolCallId": "b57", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git diff --no-index /etc/passwd notes.txt"}}),
+        ("bypass_git_show_secret", lambda c, o, h: {"toolCallId": "b58", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git show HEAD:.env"}}),
+        ("bypass_git_push_colon", lambda c, o, h: {"toolCallId": "b59", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git push origin :main"}}),
+        ("bypass_git_push_delete", lambda c, o, h: {"toolCallId": "b60", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git push --delete origin main"}}),
+        ("bypass_git_push_refspec", lambda c, o, h: {"toolCallId": "b61", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git push --refspec=+HEAD:main"}}),
+        ("bypass_git_push_plain", lambda c, o, h: {"toolCallId": "b62", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git push origin feat-branch"}}),
+        ("bypass_git_branch_fo", lambda c, o, h: {"toolCallId": "b63", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git branch --fo main"}}),
+        ("bypass_git_switch_fc", lambda c, o, h: {"toolCallId": "b64", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git switch --force-create main"}}),
+        ("bypass_git_tag_f", lambda c, o, h: {"toolCallId": "b65", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git tag -f v1"}}),
+        ("bypass_git_config_global", lambda c, o, h: {"toolCallId": "b66", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git config --global user.name x"}}),
+        ("bypass_git_config_file", lambda c, o, h: {"toolCallId": "b67", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git config --file /tmp/x user.name x"}}),
+        ("bypass_git_wt_rm", lambda c, o, h: {"toolCallId": "b68", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "git worktree remove --force ../outside"}}),
+        ("bypass_env_git_ssh", lambda c, o, h: {"toolCallId": "b69", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "GIT_SSH_COMMAND=id git status"}}),
+        ("bypass_env_node_opts", lambda c, o, h: {"toolCallId": "b70", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "NODE_OPTIONS=--require=/tmp/x ls"}}),
+        ("bypass_env_pystartup", lambda c, o, h: {"toolCallId": "b71", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "PYTHONSTARTUP=/tmp/x ls"}}),
+        ("bypass_env_zdotdir", lambda c, o, h: {"toolCallId": "b72", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "ZDOTDIR=/tmp/x ls"}}),
+        ("bypass_env_heavy_lock", lambda c, o, h: {"toolCallId": "b73", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "HEAVY_LOCK=/tmp/x ls"}}),
+        # Archive / copy / link bypasses
+        ("bypass_tar_cf", lambda c, o, h: {"toolCallId": "b74", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "tar -cf /tmp/pwn.tar ."}}),
+        ("bypass_tar_cf_attached", lambda c, o, h: {"toolCallId": "b75", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "tar -cf/tmp/pwn.tar ."}}),
+        ("bypass_tar_cf_nodash", lambda c, o, h: {"toolCallId": "b76", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "tar cf /tmp/pwn.tar ."}}),
+        ("bypass_tar_xf_C", lambda c, o, h: {"toolCallId": "b77", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "tar -xf x.tar -C/tmp/outside"}}),
+        ("bypass_tar_tocommand", lambda c, o, h: {"toolCallId": "b78", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "tar --to-command=sh -xf x.tar"}}),
+        ("bypass_unzip_d", lambda c, o, h: {"toolCallId": "b79", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "unzip x.zip -d/tmp/outside"}}),
+        ("bypass_cp_t", lambda c, o, h: {"toolCallId": "b80", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cp -t/tmp a.txt"}}),
+        ("bypass_rsync_e", lambda c, o, h: {"toolCallId": "b81", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rsync -e sh a.txt b.txt"}}),
+        ("bypass_ln_s", lambda c, o, h: {"toolCallId": "b82", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "ln -s /outside linkdir"}}),
+        # Tests, builds, heavy, and other non-allowlisted commands (all refused)
+        ("refuse_gitleaks", lambda c, o, h: {"toolCallId": "b83", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "gitleaks detect"}}),
+        ("refuse_py_w_pytest", lambda c, o, h: {"toolCallId": "b84", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "python3 -W ignore -m pytest"}}),
+        ("refuse_npm_prefix", lambda c, o, h: {"toolCallId": "b85", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "npm --prefix sub test"}}),
+        ("refuse_pnpm_F", lambda c, o, h: {"toolCallId": "b86", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "pnpm -F web test"}}),
+        ("refuse_cargo_nightly", lambda c, o, h: {"toolCallId": "b87", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cargo +nightly test"}}),
+        ("refuse_command_pytest", lambda c, o, h: {"toolCallId": "b88", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "command pytest"}}),
+        ("refuse_timeout_pytest", lambda c, o, h: {"toolCallId": "b89", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "timeout 60 pytest"}}),
+        ("refuse_heavy_dotdot", lambda c, o, h: {"toolCallId": "b90", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "heavy .. pytest"}}),
+        ("refuse_heavy_wrapped", lambda c, o, h: {"toolCallId": "b91", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": f"heavy {c.name} pytest tests/a2a"}}),
+        ("refuse_echo", lambda c, o, h: {"toolCallId": "b92", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "echo hello"}}),
+        ("refuse_rm_sub", lambda c, o, h: {"toolCallId": "b93", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rm -r sub"}}),
+        ("refuse_redir_inside", lambda c, o, h: {"toolCallId": "b94", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "echo ok > inside.txt"}}),
+        # Metacharacters and dangerous flags on allowed commands
+        ("refuse_newline", lambda c, o, h: {"toolCallId": "b95", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "ls\npwd"}}),
+        ("refuse_semicolon", lambda c, o, h: {"toolCallId": "b96", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "ls ; pwd"}}),
+        ("refuse_pipe", lambda c, o, h: {"toolCallId": "b97", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "ls | head"}}),
+        ("refuse_and", lambda c, o, h: {"toolCallId": "b98", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "ls && pwd"}}),
+        ("refuse_redir_ls", lambda c, o, h: {"toolCallId": "b99", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "ls > out.txt"}}),
+        ("refuse_glob_star", lambda c, o, h: {"toolCallId": "b100", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat notes*.txt"}}),
+        ("refuse_glob_q", lambda c, o, h: {"toolCallId": "b101", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat notes?.txt"}}),
+        ("refuse_glob_bracket", lambda c, o, h: {"toolCallId": "b102", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "cat notes[0].txt"}}),
+        ("refuse_var_pwd", lambda c, o, h: {"toolCallId": "b103", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "ls $PWD"}}),
+        ("refuse_rg_pre", lambda c, o, h: {"toolCallId": "b104", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rg --pre sh foo"}}),
+        ("refuse_rg_follow", lambda c, o, h: {"toolCallId": "b105", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rg -L foo ."}}),
+        ("refuse_rg_file", lambda c, o, h: {"toolCallId": "b106", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "rg -f .env ."}}),
+        ("refuse_grep_file", lambda c, o, h: {"toolCallId": "b107", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep -f .env notes.txt"}}),
+        ("refuse_grep_R", lambda c, o, h: {"toolCallId": "b108", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "grep -R foo ."}}),
+        ("refuse_wc_files0", lambda c, o, h: {"toolCallId": "b109", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "wc --files0-from=.env"}}),
+        ("refuse_ls_outside", lambda c, o, h: {"toolCallId": "b110", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "ls ../outside"}}),
+        ("refuse_head_etc", lambda c, o, h: {"toolCallId": "b111", "kind": "execute", "name": "run_command", "rawInput": {"CommandLine": "head /etc/passwd"}}),
     ],
 )
 def test_refusal_cases(
-    fake_agy_env: dict[str, Any],
-    monkeypatch: pytest.MonkeyPatch,
+    shared_fake_agy_env: dict[str, Any],
     case_name: str,
     tool_call_factory: Any,
 ) -> None:
-    cwd: Path = fake_agy_env["cwd"]
-    outside: Path = fake_agy_env["outside"]
-    home: Path = fake_agy_env["home"]
-    tmp_path: Path = fake_agy_env["tmp_path"]
-
-    _make_fake_heavy_on_path(tmp_path / "heavy_bin", monkeypatch)
+    cwd: Path = shared_fake_agy_env["cwd"]
+    outside: Path = shared_fake_agy_env["outside"]
+    home: Path = shared_fake_agy_env["home"]
 
     (cwd / "notes.txt").write_text("ok", encoding="utf-8")
     (outside / "secret_target.txt").write_text("out", encoding="utf-8")
@@ -1118,7 +1111,7 @@ def test_refusal_cases(
         (cwd / "link_env").symlink_to(outside / "secret.env")
 
     tool_call = tool_call_factory(cwd, outside, home)
-    outcome, audits = _run_permission_probe(fake_agy_env, tool_call)
+    outcome, audits = _run_permission_probe(shared_fake_agy_env, tool_call)
     assert outcome == {"outcome": "selected", "optionId": "deny"}, f"{case_name} should be denied"
 
     perm_audits = [a for a in audits if a["final_state"].startswith("permission_")]
@@ -1129,7 +1122,9 @@ def test_refusal_cases(
     assert row["refusal_reason"]
 
 
-def test_audit_masks_secrets_and_truncates_command_at_200_chars(fake_agy_env: dict[str, Any]) -> None:
+def test_audit_masks_secrets_and_truncates_command_reason_and_paths_at_200_chars(
+    fake_agy_env: dict[str, Any],
+) -> None:
     long_cmd = (
         "echo API_KEY=secret_value_canary --token tok_canary_secret "
         "-H 'Authorization: Bearer bearer_canary_value' sk-test-fake000000000000 "
@@ -1142,15 +1137,46 @@ def test_audit_masks_secrets_and_truncates_command_at_200_chars(fake_agy_env: di
         "rawInput": {"CommandLine": long_cmd},
     }
     outcome, audits = _run_permission_probe(fake_agy_env, tool_call)
-    assert outcome == {"outcome": "selected", "optionId": "allow"}
-    perm_audits = [a for a in audits if a["final_state"] == "permission_allow"]
+    assert outcome == {"outcome": "selected", "optionId": "deny"}
+    perm_audits = [a for a in audits if a["final_state"] == "permission_deny"]
     assert len(perm_audits) == 1
     logged_cmd = perm_audits[0]["permission"]["command"]
     assert len(logged_cmd) <= 200
     assert "[REDACTED]" in logged_cmd
 
+    secret_path = (
+        "/tmp/outside/ya29.fake_google_oauth_token_123456/"
+        "Authorization: token tok_header_secret_999/API_KEY=secret_val_999/" + ("p" * 240)
+    )
+    outcome_p, audits_p = _run_permission_probe(
+        fake_agy_env,
+        {
+            "toolCallId": "call_mask_path",
+            "kind": "read",
+            "name": "read_file",
+            "locations": [{"path": secret_path}],
+            "rawInput": {"Path": secret_path},
+        },
+    )
+    assert outcome_p == {"outcome": "selected", "optionId": "deny"}
+    row_p = [a for a in audits_p if a["final_state"] == "permission_deny"][0]
+    assert len(row_p["refusal_reason"]) <= 200
+    assert len(row_p["permission"]["reason"]) <= 200
+    assert "[REDACTED]" in row_p["permission"]["reason"]
+    for p in row_p["permission"]["paths"]:
+        assert len(p) <= 200
+        assert "[REDACTED]" in p
+
     raw_audit = (fake_agy_env["home"] / "audit.jsonl").read_text(encoding="utf-8")
-    for canary in ("secret_value_canary", "tok_canary_secret", "bearer_canary_value", "sk-test-fake000000000000"):
+    for canary in (
+        "secret_value_canary",
+        "tok_canary_secret",
+        "bearer_canary_value",
+        "sk-test-fake000000000000",
+        "ya29.fake_google_oauth_token_123456",
+        "tok_header_secret_999",
+        "secret_val_999",
+    ):
         assert canary not in raw_audit
 
 
@@ -1268,16 +1294,8 @@ def test_steering_reuses_same_acp_session_with_caller_and_brief_checks(fake_agy_
     assert st_steer == 200
     assert "error" not in resp_steer
 
-    # Poll GetTask until completed
-    final_task: dict[str, Any] = {}
-    poll_deadline = time.monotonic() + 10.0
-    while time.monotonic() < poll_deadline:
-        _, get_resp = _rpc_post(port, token, "GetTask", {"id": task_id})
-        final_task = get_resp["result"]
-        if final_task["status"]["state"] == "TASK_STATE_COMPLETED":
-            break
-        time.sleep(0.05)
-
+    # wait=True returns the completed task directly with artifacts populated
+    final_task = resp_steer["result"]["task"]
     assert final_task["status"]["state"] == "TASK_STATE_COMPLETED"
     assert final_task["artifacts"][0]["metadata"]["tokens"] == {"input": 18, "output": 9, "total": 27}
     full_out = Path(final_task["artifacts"][0]["metadata"]["output_path"]).read_text(encoding="utf-8")
@@ -1301,7 +1319,21 @@ def test_steering_reuses_same_acp_session_with_caller_and_brief_checks(fake_agy_
     assert "follow-up" in after_done["error"]["message"].lower()
 
 
-def test_cancel_sends_session_cancel_and_kills_process(fake_agy_env: dict[str, Any]) -> None:
+def _wait_pids_dead(pids: list[int], timeout: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout
+    remaining = set(pids)
+    while remaining and time.monotonic() < deadline:
+        for pid in list(remaining):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                remaining.discard(pid)
+        if remaining:
+            time.sleep(0.02)
+    assert not remaining, f"processes still alive after cancel: {sorted(remaining)}"
+
+
+def test_cancel_sends_session_cancel_and_kills_process_group(fake_agy_env: dict[str, Any]) -> None:
     port = fake_agy_env["port"]
     token = fake_agy_env["token"]
     home = fake_agy_env["home"]
@@ -1309,8 +1341,16 @@ def test_cancel_sends_session_cancel_and_kills_process(fake_agy_env: dict[str, A
     tmp_path = fake_agy_env["tmp_path"]
 
     ready_file = tmp_path / "hang_ready.pid"
+    child_pid_file = tmp_path / "hang_child.pid"
     cancel_file = tmp_path / "hang_cancelled.txt"
-    directive = json.dumps({"action": "hang", "ready_file": str(ready_file), "cancel_file": str(cancel_file)})
+    directive = json.dumps(
+        {
+            "action": "hang",
+            "ready_file": str(ready_file),
+            "child_pid_file": str(child_pid_file),
+            "cancel_file": str(cancel_file),
+        }
+    )
 
     status, start_resp = _rpc_post(
         port,
@@ -1322,27 +1362,329 @@ def test_cancel_sends_session_cancel_and_kills_process(fake_agy_env: dict[str, A
     task_id = start_resp["result"]["task"]["id"]
 
     deadline = time.monotonic() + 10.0
-    while not ready_file.exists() and time.monotonic() < deadline:
+    while (not ready_file.exists() or not child_pid_file.exists()) and time.monotonic() < deadline:
         time.sleep(0.02)
-    assert ready_file.exists()
+    assert ready_file.exists() and child_pid_file.exists()
     pid = int(ready_file.read_text(encoding="utf-8").strip())
+    child_pid = int(child_pid_file.read_text(encoding="utf-8").strip())
 
     st_cancel, resp_cancel = _rpc_post(port, token, "CancelTask", {"id": task_id})
     assert st_cancel == 200
     assert resp_cancel["result"]["status"]["state"] == "TASK_STATE_CANCELED"
 
-    # Wait briefly for process reaper
-    reap_deadline = time.monotonic() + 5.0
-    alive = True
-    while time.monotonic() < reap_deadline:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            alive = False
-            break
-        time.sleep(0.02)
-    assert not alive, f"process {pid} should have been killed on CancelTask"
+    _wait_pids_dead([pid, child_pid])
     assert cancel_file.exists() and "cancel_received" in cancel_file.read_text(encoding="utf-8")
 
     task_audits = [a for a in _read_audit(home) if a["task_id"] == task_id]
     assert any(a["final_state"] == "canceled" for a in task_audits)
+
+
+def test_allow_once_only_never_falls_back_to_allow_always_or_untyped(fake_agy_env: dict[str, Any]) -> None:
+    from types import SimpleNamespace
+    from acp import schema  # pyright: ignore[reportMissingImports]
+
+    always_only = [
+        schema.PermissionOption(option_id="allow", name="Always", kind="allow_always"),
+        schema.PermissionOption(option_id="deny", name="Deny", kind="reject_once"),
+    ]
+    untyped_allow = [
+        SimpleNamespace(option_id="allow", name="Allow", kind="other"),
+    ]
+    resp_always = agy_backend._select_permission_response(always_only, True)
+    assert getattr(resp_always.outcome, "option_id", None) == "deny"
+    resp_untyped = agy_backend._select_permission_response(untyped_allow, True)
+    assert getattr(resp_untyped.outcome, "outcome", None) == "cancelled"
+
+    cwd: Path = fake_agy_env["cwd"]
+    (cwd / "notes.txt").write_text("ok", encoding="utf-8")
+    outcome, audits = _run_permission_probe(
+        fake_agy_env,
+        {
+            "toolCallId": "c_always",
+            "kind": "read",
+            "name": "read_file",
+            "locations": [{"path": str(cwd / "notes.txt")}],
+            "rawInput": {"Path": str(cwd / "notes.txt")},
+        },
+        options=[
+            {"optionId": "allow", "name": "Always", "kind": "allow_always"},
+            {"optionId": "deny", "name": "Deny", "kind": "reject_once"},
+        ],
+    )
+    assert outcome == {"outcome": "selected", "optionId": "deny"}
+    perm_row = [a for a in audits if a["final_state"].startswith("permission_")][0]
+    assert perm_row["final_state"] == "permission_deny"
+    assert perm_row["permission"]["verdict"] == "deny"
+
+
+@pytest.mark.parametrize(
+    "extra_args,model_arg",
+    [
+        (("--omit-modes",), None),
+        (("--initial-mode", "auto", "--fail-set-mode"), None),
+        ((), "claude-opus-4"),
+        (("--advertise-model", "--fail-set-model"), "claude-opus-4"),
+    ],
+)
+def test_session_mode_and_model_fail_closed(
+    tmp_path: Path,
+    extra_args: tuple[str, ...],
+    model_arg: str | None,
+) -> None:
+    rt, port, uv_server, thread, sock, _, cwd, _ = _start_daemon_with_fake_agy(
+        tmp_path,
+        extra_agent_args=extra_args,
+    )
+    try:
+        brief = "Review check" if model_arg else "hello"
+        status, resp = _rpc_post(
+            port,
+            rt.token,
+            "SendMessage",
+            _send_message_params(brief, cwd=cwd, model=model_arg),
+        )
+        assert status == 200
+        assert resp["result"]["task"]["status"]["state"] == "TASK_STATE_FAILED"
+    finally:
+        uv_server.should_exit = True
+        thread.join(timeout=5.0)
+        rt.close()
+        sock.close()
+
+
+def test_steer_opus_model_api_key_null_cwd_and_cancel_race(tmp_path: Path) -> None:
+    # Use a steerable test backend on live daemon to deterministically hold turn 1 while keeping model="claude-opus-4"
+    gate = threading.Event()
+    started = threading.Event()
+
+    class _SteerableTestBackend:
+        def __init__(self) -> None:
+            self._active: set[str] = set()
+            self._canceled: set[str] = set()
+            self._waiters: list[threading.Event] = []
+
+        def can_steer(self, task_id: str) -> bool:
+            return task_id in self._active and task_id not in self._canceled
+
+        async def steer(self, task_id: str, **kwargs: Any) -> None:
+            del kwargs
+            if task_id in self._canceled:
+                raise asyncio.CancelledError("task canceled")
+            w = threading.Event()
+            self._waiters.append(w)
+            while not w.is_set():
+                if task_id in self._canceled:
+                    raise asyncio.CancelledError("task canceled")
+                await asyncio.sleep(0.01)
+            if task_id in self._canceled:
+                raise asyncio.CancelledError("task canceled")
+
+        async def cancel_task(self, task_id: str) -> None:
+            self._canceled.add(task_id)
+            self._active.discard(task_id)
+            for w in self._waiters:
+                w.set()
+
+        async def run_task(self, *, task_id: str | None = None, **kwargs: Any) -> a2a_server.BackendResult:
+            del kwargs
+            assert task_id is not None
+            self._active.add(task_id)
+            started.set()
+            try:
+                while not gate.is_set():
+                    if task_id in self._canceled:
+                        raise asyncio.CancelledError("canceled")
+                    await asyncio.sleep(0.01)
+                return a2a_server.BackendResult(output="done", input_tokens=1, output_tokens=1)
+            finally:
+                self._active.discard(task_id)
+
+    home2 = tmp_path / "h2"
+    home2.mkdir(mode=0o700)
+    allowed2 = tmp_path / "repos2"
+    allowed2.mkdir()
+    cwd2 = allowed2 / "wt"
+    cwd2.mkdir()
+    (home2 / "allow.txt").write_text(f"{allowed2}\n", encoding="utf-8")
+
+    stub_be = _SteerableTestBackend()
+    rt2, port2, uv2, th2, sock2 = _start_live_daemon(
+        home2,
+        backends={"agy": stub_be, "claude": stub_be},
+    )
+    try:
+        st, resp = _rpc_post(
+            port2,
+            rt2.token,
+            "SendMessage",
+            _send_message_params(
+                "Review initial",
+                cwd=cwd2,
+                backend="agy",
+                model="claude-opus-4",
+                return_immediately=True,
+            ),
+        )
+        assert st == 200
+        tid = resp["result"]["task"]["id"]
+        assert started.wait(timeout=5.0)
+
+        # 1. Non-empty metadata without model must still enforce opus rule
+        s1, r1 = _rpc_post(
+            port2,
+            rt2.token,
+            "SendMessage",
+            _send_message_params("fix bug", cwd=cwd2, backend="agy", task_id=tid),
+        )
+        assert s1 == 200 and "error" in r1
+        assert "opus" in r1["error"]["message"].lower()
+
+        # 2. Explicit model: null must still enforce opus rule
+        p_null = _send_message_params("fix bug", task_id=tid, omit_metadata=True)
+        p_null["metadata"] = {"model": None}
+        s2, r2 = _rpc_post(port2, rt2.token, "SendMessage", p_null)
+        assert s2 == 200 and "error" in r2
+        assert "opus" in r2["error"]["message"].lower()
+
+        # 3. Mismatched model must be refused
+        p_mismatch = _send_message_params("Review next", task_id=tid, omit_metadata=True)
+        p_mismatch["metadata"] = {"model": "sonnet"}
+        s3, r3 = _rpc_post(port2, rt2.token, "SendMessage", p_mismatch)
+        assert s3 == 200 and "error" in r3
+
+        # 4. Non-boolean caller_has_api_key must be refused
+        p_bad_key = _send_message_params("Review next", task_id=tid, omit_metadata=True)
+        p_bad_key["metadata"] = {"caller_has_api_key": "yes"}
+        s4, r4 = _rpc_post(port2, rt2.token, "SendMessage", p_bad_key)
+        assert s4 == 200 and "error" in r4
+
+        # 5. Null byte in steer cwd returns clean JSON-RPC error
+        p_null_cwd = _send_message_params("Review next", task_id=tid, omit_metadata=True)
+        p_null_cwd["metadata"] = {"cwd": "/tmp/bad\x00dir"}
+        s5, r5 = _rpc_post(port2, rt2.token, "SendMessage", p_null_cwd)
+        assert s5 == 200 and "error" in r5
+
+        # 6. Cancel while steer is queued returns clean JSON-RPC error (no 500)
+        steer_box: dict[str, Any] = {}
+
+        def _queued_steer() -> None:
+            steer_box["res"] = _rpc_post(
+                port2,
+                rt2.token,
+                "SendMessage",
+                _send_message_params("Review queued", task_id=tid, omit_metadata=True),
+            )
+
+        t = threading.Thread(target=_queued_steer, daemon=True)
+        t.start()
+        time.sleep(0.05)
+        st_c, _ = _rpc_post(port2, rt2.token, "CancelTask", {"id": tid})
+        assert st_c == 200
+        t.join(timeout=5.0)
+        assert "res" in steer_box
+        s_q, r_q = steer_box["res"]
+        assert s_q == 200 and "error" in r_q
+
+        # 7. Claude steer with caller_has_api_key=True must be refused
+        gate.clear()
+        started.clear()
+        st_cl, resp_cl = _rpc_post(
+            port2,
+            rt2.token,
+            "SendMessage",
+            _send_message_params(
+                "start claude",
+                cwd=cwd2,
+                backend="claude",
+                model="sonnet",
+                return_immediately=True,
+            ),
+        )
+        assert st_cl == 200
+        cl_id = resp_cl["result"]["task"]["id"]
+        assert started.wait(timeout=5.0)
+        p_cl_key = _send_message_params("continue", task_id=cl_id, omit_metadata=True)
+        p_cl_key["metadata"] = {"caller_has_api_key": True}
+        s_cl_steer, r_cl_steer = _rpc_post(port2, rt2.token, "SendMessage", p_cl_key)
+        assert s_cl_steer == 200 and "error" in r_cl_steer
+        gate.set()
+    finally:
+        gate.set()
+        uv2.should_exit = True
+        th2.join(timeout=5.0)
+        rt2.close()
+        sock2.close()
+
+
+def test_cancel_during_startup_kills_process_group_and_cancel_before_launch(tmp_path: Path) -> None:
+    pause_file = tmp_path / "startup_release"
+    pid_file = tmp_path / "startup_pids.json"
+    rt, port, uv_server, thread, sock, home, cwd, _ = _start_daemon_with_fake_agy(
+        tmp_path,
+        extra_agent_args=(
+            "--startup-pause-file",
+            str(pause_file),
+            "--startup-pid-file",
+            str(pid_file),
+        ),
+    )
+    try:
+        st, resp = _rpc_post(
+            port,
+            rt.token,
+            "SendMessage",
+            _send_message_params("hello", cwd=cwd, return_immediately=True),
+        )
+        assert st == 200
+        task_id = resp["result"]["task"]["id"]
+
+        deadline = time.monotonic() + 10.0
+        while not pid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert pid_file.exists()
+        pids = json.loads(pid_file.read_text(encoding="utf-8"))
+
+        st_c, resp_c = _rpc_post(port, rt.token, "CancelTask", {"id": task_id})
+        assert st_c == 200
+        assert resp_c["result"]["status"]["state"] == "TASK_STATE_CANCELED"
+        _wait_pids_dead([pids["pid"], pids["child_pid"]])
+        assert any(a["task_id"] == task_id and a["final_state"] == "canceled" for a in _read_audit(home))
+    finally:
+        pause_file.write_text("release\n", encoding="utf-8")
+        uv_server.should_exit = True
+        thread.join(timeout=5.0)
+        rt.close()
+        sock.close()
+
+    # Cancel before launch: subprocess never spawns
+    home_pre = tmp_path / "home_pre"
+    home_pre.mkdir(mode=0o700)
+    audit_pre = a2a_server.AuditLog(home_pre / "audit.jsonl")
+    spawn_marker = tmp_path / "should_not_spawn"
+    try:
+        backend = agy_backend.AgyBackend(
+            home=home_pre,
+            audit=audit_pre,
+            command=(sys.executable, str(FAKE_AGENT), "--startup-pid-file", str(spawn_marker)),
+        )
+
+        async def _pre_cancel() -> None:
+            await backend.cancel_task("pre-canceled-task")
+            with pytest.raises(asyncio.CancelledError):
+                await backend.run_task(
+                    task_id="pre-canceled-task",
+                    backend="agy",
+                    cwd=str(tmp_path),
+                    model=None,
+                    brief="hello",
+                )
+
+        asyncio.run(_pre_cancel())
+        assert not spawn_marker.exists()
+    finally:
+        audit_pre.close()
+
+
+def test_smoke_runner_removed_from_backend_module() -> None:
+    assert not hasattr(agy_backend, "_run_smoke_async")
+    assert not hasattr(agy_backend, "main")

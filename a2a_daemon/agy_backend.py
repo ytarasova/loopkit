@@ -5,14 +5,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import fnmatch
 import json
 import os
 import re
 import shlex
-import shutil
-import sys
-import tempfile
+import signal
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -31,6 +28,23 @@ DEFAULT_AGY_COMMAND: tuple[str, ...] = (
     "--sandbox",
 )
 
+AGY_GEMINI_DIR_NAME = "agy_gemini"
+AGY_APP_DATA_DIR_NAME = "app"
+ISOLATED_AGY_SETTINGS: dict[str, Any] = {
+    "toolPermission": "strict",
+    "permissions": {
+        "ask": [
+            "write_file(*)",
+            "read_file(*)",
+            "command(*)",
+            "unsandboxed(*)",
+            "mcp(*)",
+            "read_url(*)",
+            "execute_url(*)",
+        ]
+    },
+}
+
 AGY_ENV_ALLOWLIST: tuple[str, ...] = (
     "PATH",
     "HOME",
@@ -48,49 +62,11 @@ STDIO_STREAM_LIMIT = 4 * 1024 * 1024
 ALLOWED_READ_TOOLS = frozenset({"read_file"})
 ALLOWED_EDIT_TOOLS = frozenset({"write_file", "edit_file"})
 ALLOWED_EXEC_TOOLS = frozenset({"run_command"})
+ALLOWED_READ_COMMANDS = frozenset({"ls", "pwd", "cat", "head", "wc", "grep", "rg", "git"})
+ALLOWED_GIT_SUBCOMMANDS = frozenset({"status", "diff", "log", "show"})
 
-SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh", "ash"})
-FORBIDDEN_EXEC_WRAPPERS = frozenset({"eval", "exec", "source", ".", "sudo", "su", "doas", "xargs", "parallel"})
-NETWORK_TOOLS = frozenset(
-    {
-        "curl",
-        "wget",
-        "nc",
-        "ncat",
-        "netcat",
-        "socat",
-        "ssh",
-        "scp",
-        "sftp",
-        "ftp",
-        "telnet",
-        "http",
-        "https",
-        "xh",
-        "aria2c",
-        "axel",
-        "dig",
-        "nslookup",
-        "ping",
-        "nmap",
-    }
-)
-
-DANGEROUS_ENV_VARS = frozenset(
-    {
-        "PATH",
-        "LD_PRELOAD",
-        "LD_LIBRARY_PATH",
-        "DYLD_INSERT_LIBRARIES",
-        "DYLD_LIBRARY_PATH",
-        "DYLD_FRAMEWORK_PATH",
-        "PYTHONPATH",
-        "BASH_ENV",
-        "ENV",
-        "IFS",
-        "CDPATH",
-    }
-)
+SHELL_METACHARS = frozenset(";|&<>$`(){}*?[]\n\r\x00")
+FORBIDDEN_EDIT_DIRS = frozenset({".git", ".agents", ".claude", ".gemini"})
 
 SECRET_EXTENSIONS = frozenset(
     {
@@ -133,107 +109,201 @@ SECRET_BASENAMES = frozenset(
 )
 SECRET_HOME_DIRS = (".ssh", ".gnupg", ".aws", ".kube", ".gemini")
 
-SAFE_DEVICE_PATHS = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"})
-DEV_FD_RE = re.compile(r"^/dev/fd/\d+$")
-FD_DUP_RE = re.compile(r"^&\d+$")
-REDIR_OP_RE = re.compile(r"^(?:\d*)(?:>>|>\||<>|>&|&>>|&>|<<|<|>)$")
-
-WRITE_SINGLE_TARGET_TOOLS = frozenset(
-    {"touch", "mkdir", "rmdir", "truncate", "unlink", "shred", "chmod", "chown", "chgrp", "tee"}
+LS_SHORT_FLAGS = frozenset("1AFGRSTacdfghiklmnopqrstuvwx")
+LS_LONG_FLAGS = frozenset(
+    {"--all", "--almost-all", "--human-readable", "--directory", "--reverse", "--recursive", "--classify", "--color"}
 )
-WRITE_DEST_TOOLS = frozenset({"cp", "mv", "ln", "install", "rsync"})
-GENERIC_OUT_FLAGS = frozenset({"-o", "--output", "--out", "--out-dir", "--dest"})
 
-GIT_VALUE_FLAGS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"})
-UV_VALUE_FLAGS = frozenset({"--with", "--python", "-p", "--project", "--directory", "--env-file", "--extra", "--group"})
-
-HEAVY_RUNNER_TOOLS = frozenset(
+CAT_SHORT_FLAGS = frozenset("AbeEnstuvT")
+CAT_LONG_FLAGS = frozenset(
     {
-        "pytest",
-        "py.test",
-        "tox",
-        "nox",
-        "vitest",
-        "jest",
-        "mocha",
-        "ava",
-        "playwright",
-        "cypress",
-        "rspec",
-        "phpunit",
-        "ctest",
-        "make",
-        "cmake",
-        "ninja",
-        "meson",
-        "bazel",
-        "buck",
-        "buck2",
-        "gradle",
-        "gradlew",
-        "mvn",
-        "mvnw",
-        "tsc",
-        "webpack",
-        "esbuild",
-        "rollup",
-        "parcel",
-        "xcodebuild",
-        "npm",
-        "pnpm",
-        "yarn",
-        "bun",
-        "cargo",
-        "go",
-        "dotnet",
-        "swift",
-        "vite",
-        "turbo",
-        "next",
-        "uv",
-        "uvx",
-        "python",
-        "python3",
+        "--number",
+        "--number-nonblank",
+        "--squeeze-blank",
+        "--show-all",
+        "--show-ends",
+        "--show-tabs",
+        "--show-nonprinting",
     }
 )
-DIRECT_HEAVY_TOOLS = frozenset(
+
+WC_SHORT_FLAGS = frozenset("lwcmL")
+WC_LONG_FLAGS = frozenset({"--lines", "--words", "--bytes", "--chars", "--max-line-length"})
+
+GREP_SHORT_FLAGS = frozenset("inHhlLcvwxFEoqsIr")
+GREP_LONG_FLAGS = frozenset(
     {
-        "pytest",
-        "py.test",
-        "tox",
-        "nox",
-        "vitest",
-        "jest",
-        "mocha",
-        "ava",
-        "playwright",
-        "cypress",
-        "rspec",
-        "phpunit",
-        "ctest",
-        "make",
-        "cmake",
-        "ninja",
-        "meson",
-        "bazel",
-        "buck",
-        "buck2",
-        "gradle",
-        "gradlew",
-        "mvn",
-        "mvnw",
-        "tsc",
-        "webpack",
-        "esbuild",
-        "rollup",
-        "parcel",
-        "xcodebuild",
+        "--ignore-case",
+        "--line-number",
+        "--with-filename",
+        "--no-filename",
+        "--files-with-matches",
+        "--files-without-match",
+        "--count",
+        "--invert-match",
+        "--word-regexp",
+        "--line-regexp",
+        "--fixed-strings",
+        "--extended-regexp",
+        "--only-matching",
+        "--quiet",
+        "--silent",
+        "--no-messages",
+        "--recursive",
+        "--color",
     }
 )
-PKG_MANAGER_HEAVY_SUBCMDS = frozenset({"test", "t", "build"})
+
+RG_SHORT_FLAGS = frozenset("isSnNHIlcvwFoq")
+RG_LONG_FLAGS = frozenset(
+    {
+        "--ignore-case",
+        "--case-sensitive",
+        "--smart-case",
+        "--line-number",
+        "--no-line-number",
+        "--with-filename",
+        "--no-filename",
+        "--files-with-matches",
+        "--files-without-match",
+        "--count",
+        "--count-matches",
+        "--invert-match",
+        "--word-regexp",
+        "--fixed-strings",
+        "--only-matching",
+        "--quiet",
+        "--files",
+        "--no-heading",
+        "--heading",
+        "--vimgrep",
+        "--json",
+        "--stats",
+        "--color",
+    }
+)
+
+GIT_STATUS_FLAGS = frozenset(
+    {
+        "-s",
+        "--short",
+        "-b",
+        "--branch",
+        "--porcelain",
+        "-u",
+        "-uno",
+        "-unormal",
+        "-uall",
+        "--untracked-files",
+        "--ignored",
+        "--long",
+        "-v",
+        "--verbose",
+        "--show-stash",
+        "--ahead-behind",
+        "--no-ahead-behind",
+        "--renames",
+        "--no-renames",
+        "--no-column",
+    }
+)
+GIT_DIFF_FLAGS = frozenset(
+    {
+        "--stat",
+        "--numstat",
+        "--shortstat",
+        "--summary",
+        "--name-only",
+        "--name-status",
+        "--cached",
+        "--staged",
+        "--check",
+        "--compact-summary",
+        "--patch",
+        "-p",
+        "-u",
+        "-w",
+        "--ignore-all-space",
+        "-b",
+        "--ignore-space-change",
+        "--ignore-blank-lines",
+        "--no-color",
+        "--color",
+        "--word-diff",
+        "-M",
+        "--find-renames",
+        "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--relative",
+        "--raw",
+        "--abbrev",
+        "--dirstat",
+        "--exit-code",
+        "--quiet",
+        "-q",
+        "--merge-base",
+    }
+)
+GIT_LOG_FLAGS = frozenset(
+    {
+        "--oneline",
+        "--stat",
+        "--numstat",
+        "--shortstat",
+        "--name-only",
+        "--name-status",
+        "--graph",
+        "--decorate",
+        "--no-decorate",
+        "--all",
+        "--branches",
+        "--tags",
+        "--remotes",
+        "--merges",
+        "--no-merges",
+        "--first-parent",
+        "--reverse",
+        "--abbrev-commit",
+        "--no-abbrev-commit",
+        "--patch",
+        "-p",
+        "--no-patch",
+        "-s",
+        "--follow",
+        "--color",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+    }
+)
+GIT_SHOW_FLAGS = frozenset(
+    {
+        "--stat",
+        "--numstat",
+        "--shortstat",
+        "--summary",
+        "--name-only",
+        "--name-status",
+        "--oneline",
+        "--no-patch",
+        "-s",
+        "-q",
+        "--quiet",
+        "--patch",
+        "-p",
+        "--color",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--abbrev-commit",
+        "--raw",
+    }
+)
+GIT_COLOR_VALUES = frozenset({"always", "never", "auto"})
 
 _AUDIT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"(?i)(Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*"), r"\1 [REDACTED]"),
+    (re.compile(r"(?i)(Bearer|Basic|Authorization:\s*token)\s+[A-Za-z0-9._~+-]+=*"), r"\1 [REDACTED]"),
     (
         re.compile(
             r"(?i)\b([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASS|PASSWORD|PWD|AUTH|CREDENTIAL|CRED)[A-Z0-9_]*)=([^\s'\";]+|'[^']*'|\"[^\"]*\")"
@@ -250,7 +320,7 @@ _AUDIT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     (
         re.compile(
-            r"\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,}|AIza[0-9A-Za-z_-]{8,}|AKIA[0-9A-Z]{8,}|xox[baprs]-[0-9A-Za-z-]{8,})\b"
+            r"\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,}|AIza[0-9A-Za-z_-]{8,}|AKIA[0-9A-Z]{8,}|xox[baprs]-[0-9A-Za-z-]{8,}|ya29\.[A-Za-z0-9._-]{6,})\b"
         ),
         "[REDACTED]",
     ),
@@ -270,14 +340,40 @@ class GuardDecision:
     paths: tuple[str, ...] = ()
 
 
+def _ensure_isolated_agy_settings(home: Path) -> Path:
+    """Create daemon-owned 0700 gemini/app dirs and 0600 strict settings.json."""
+    from a2a_daemon.server import _write_private_file, ensure_secure_dir
+
+    gemini_dir = ensure_secure_dir(home / AGY_GEMINI_DIR_NAME)
+    app_dir = ensure_secure_dir(gemini_dir / AGY_APP_DATA_DIR_NAME)
+    payload = (json.dumps(ISOLATED_AGY_SETTINGS, indent=2) + "\n").encode("utf-8")
+    _write_private_file(app_dir / "settings.json", payload, atomic=True)
+    return gemini_dir
+
+
 def validate_agy_command(command: Sequence[str]) -> tuple[str, ...]:
-    """Validate the agy CLI command and refuse --dangerously-skip-permissions."""
+    """Validate the agy CLI command and enforce isolated dir and sandbox flags."""
     args = tuple(str(arg) for arg in command)
     if not args or not args[0]:
         raise ValueError("agy command must not be empty")
-    for arg in args:
-        if arg == "--dangerously-skip-permissions" or arg.startswith("--dangerously-skip-permissions="):
-            raise ValueError("--dangerously-skip-permissions is forbidden")
+    is_agy = os.path.basename(args[0]).lower() == "agy"
+    has_sandbox = False
+    for arg in args[1:]:
+        if not arg.startswith("-"):
+            continue
+        raw = arg[2:] if arg.startswith("--") else arg[1:]
+        name, has_eq, val = raw.partition("=")
+        norm = name.lower().replace("_", "-")
+        if norm == "dangerously-skip-permissions":
+            raise ValueError("-dangerously-skip-permissions is forbidden")
+        if norm in {"gemini-dir", "app-data-dir", "cli-dir-name"}:
+            raise ValueError(f"overriding {arg} is forbidden")
+        if norm == "sandbox":
+            if has_eq and val.lower() not in {"true", "1"}:
+                raise ValueError("--sandbox cannot be disabled")
+            has_sandbox = True
+    if is_agy and not has_sandbox:
+        raise ValueError("agy command must include --sandbox")
     return args
 
 
@@ -309,7 +405,7 @@ def format_agy_brief(brief: str, cwd: str | Path) -> str:
 
 
 def sanitize_command_for_audit(command: str, max_len: int = AUDIT_CMD_MAX_LEN) -> str:
-    """Mask secret-looking substrings and truncate command text to 200 characters."""
+    """Mask secret-looking substrings and truncate text to 200 characters."""
     masked = command
     for pattern, repl in _AUDIT_PATTERNS:
         masked = pattern.sub(repl, masked)
@@ -336,18 +432,16 @@ def _resolve_path(raw_path: str, base_cwd: Path) -> Path:
 
 
 def _matches_secret_name(name: str) -> bool:
-    lower = name.lower()
-    if not lower:
+    from a2a_daemon.server import is_forbidden_env_name
+
+    if not name:
         return False
-    if lower.startswith(".env") or lower.endswith(".env"):
+    if is_forbidden_env_name(name):
         return True
+    lower = name.lower()
     if any(lower.endswith(ext) for ext in SECRET_EXTENSIONS):
         return True
-    if lower in SECRET_BASENAMES:
-        return True
-    if fnmatch.fnmatch(lower, ".env*") or fnmatch.fnmatch(lower, "*.env"):
-        return True
-    return False
+    return lower in SECRET_BASENAMES
 
 
 def is_secret_path(raw_path: str, resolved_path: Path, daemon_home: Path) -> bool:
@@ -368,702 +462,340 @@ def is_secret_path(raw_path: str, resolved_path: Path, daemon_home: Path) -> boo
     return any(_matches_secret_name(part) for part in (*raw_parts, *res_parts))
 
 
-def _is_safe_device_or_dup(target: str) -> bool:
-    return (
-        target in SAFE_DEVICE_PATHS
-        or DEV_FD_RE.fullmatch(target) is not None
-        or FD_DUP_RE.fullmatch(target) is not None
-    )
+def _targets_forbidden_edit_dir(raw_path: str, resolved_path: Path, root_cwd: Path) -> bool:
+    if _is_inside(resolved_path, root_cwd):
+        rel_parts = resolved_path.relative_to(root_cwd).parts
+        if any(part.lower() in FORBIDDEN_EDIT_DIRS for part in rel_parts):
+            return True
+    raw_expanded = Path(os.path.expanduser(raw_path))
+    if not raw_expanded.is_absolute():
+        return any(part.lower() in FORBIDDEN_EDIT_DIRS for part in raw_expanded.parts)
+    try:
+        raw_rel = raw_expanded.relative_to(root_cwd)
+    except ValueError:
+        return False
+    return any(part.lower() in FORBIDDEN_EDIT_DIRS for part in raw_rel.parts)
 
 
-def _has_dynamic_syntax(command: str) -> str | None:
-    """Reject unparseable quotes, command substitution, process substitution, heredocs, subshells."""
-    quote: str | None = None
-    i = 0
-    n = len(command)
-    while i < n:
-        ch = command[i]
-        if quote == "'":
-            if ch == "'":
-                quote = None
-            i += 1
-            continue
-        if ch == "\\":
-            if i + 1 >= n:
-                return "trailing backslash"
-            i += 2
-            continue
-        if quote == '"':
-            if ch == '"':
-                quote = None
-            elif ch == "$" and command[i + 1 : i + 2] == "(":
-                return "command substitution is not allowed"
-            elif ch == "`":
-                return "backtick substitution is not allowed"
-            i += 1
-            continue
-
-        if ch in {"'", '"'}:
-            quote = ch
-        elif ch == "#" and (i == 0 or command[i - 1] in " \t\n;&|"):
-            while i < n and command[i] != "\n":
-                i += 1
-            continue
-        elif ch == "$" and command[i + 1 : i + 2] == "(":
-            return "command substitution is not allowed"
-        elif ch == "`":
-            return "backtick substitution is not allowed"
-        elif command[i : i + 2] in {"<(", ">("}:
-            return "process substitution is not allowed"
-        elif command[i : i + 2] == "<<":
-            return "heredoc is not allowed"
-        elif ch in {"(", ")"}:
-            return "subshell grouping is not allowed"
-        elif ch == "&":
-            nxt = command[i + 1 : i + 2]
-            prev = command[i - 1 : i] if i > 0 else ""
-            if nxt == "&":
-                i += 2
-                continue
-            if nxt == ">" or prev in {">", "|"}:
-                i += 1
-                continue
-            return "background execution is not allowed"
-        i += 1
-
-    if quote is not None:
-        return "unclosed quote"
+def _check_read_path(raw_path: str, root_cwd: Path, daemon_home: Path) -> str | None:
+    if not raw_path or raw_path == "-" or raw_path.startswith("~") or "\x00" in raw_path:
+        return f"invalid path: {raw_path}"
+    try:
+        resolved = _resolve_path(raw_path, root_cwd)
+    except ValueError:
+        return f"invalid path: {raw_path}"
+    if not _is_inside(resolved, root_cwd):
+        return f"path outside cwd: {raw_path}"
+    if is_secret_path(raw_path, resolved, daemon_home):
+        return f"secret path refused: {raw_path}"
     return None
 
 
-@dataclasses.dataclass
-class _SimpleCommand:
-    words: list[str]
-    redirections: list[tuple[str, str]]
+def _check_short_cluster(arg: str, allowed_chars: frozenset[str]) -> bool:
+    return arg.startswith("-") and not arg.startswith("--") and len(arg) > 1 and all(ch in allowed_chars for ch in arg[1:])
 
 
-def _parse_shell_commands(command: str) -> list[_SimpleCommand]:
-    lex = shlex.shlex(command, posix=True, punctuation_chars=";&|()<>\n")
-    lex.whitespace = " \t\r"
-    lex.whitespace_split = True
-    lex.commenters = "#"
-    tokens = list(lex)
-
-    commands: list[_SimpleCommand] = []
-    words: list[str] = []
-    redirections: list[tuple[str, str]] = []
-    i = 0
-    while i < len(tokens):
-        tok = tokens[i]
-        if tok in {";", "&&", "||", "|", "|&", "\n"}:
-            if words or redirections:
-                commands.append(_SimpleCommand(words=words, redirections=redirections))
-                words = []
-                redirections = []
-            i += 1
-            continue
-        if tok in {"(", ")", "&"}:
-            raise ValueError(f"unsupported shell operator: {tok}")
-        # Handle optional fd digit attached before redirection operator (`2>` `>` -> `2`, `>`)
-        if tok.isdigit() and i + 1 < len(tokens) and REDIR_OP_RE.fullmatch(tokens[i + 1]):
-            op = tok + tokens[i + 1]
-            if i + 2 >= len(tokens):
-                raise ValueError("missing redirection target")
-            redirections.append((op, tokens[i + 2]))
-            i += 3
-            continue
-        if REDIR_OP_RE.fullmatch(tok):
-            if i + 1 >= len(tokens):
-                raise ValueError("missing redirection target")
-            redirections.append((tok, tokens[i + 1]))
-            i += 2
-            continue
-        words.append(tok)
-        i += 1
-
-    if words or redirections:
-        commands.append(_SimpleCommand(words=words, redirections=redirections))
-    return commands
-
-
-def _has_glob_or_var(token: str) -> bool:
-    return any(ch in token for ch in ("$", "*", "?", "["))
-
-
-def _check_arg_secret(arg: str, effective_cwd: Path, daemon_home: Path) -> str | None:
-    if not arg or arg in {"-", "--"}:
-        return None
-    candidates = [arg]
-    if "=" in arg and arg.startswith("-"):
-        _, val = arg.split("=", 1)
-        if val:
-            candidates.append(val)
-    for cand in candidates:
-        parts = cand.split("/")
-        if any(_matches_secret_name(p) for p in parts if p):
-            return f"secret file reference refused: {cand}"
-        try:
-            resolved = _resolve_path(cand, effective_cwd)
-        except ValueError:
-            continue
-        if is_secret_path(cand, resolved, daemon_home):
-            return f"secret path access refused: {cand}"
-    return None
-
-
-def _check_redirections(
-    redirections: Sequence[tuple[str, str]],
-    effective_cwd: Path,
-    root_cwd: Path,
-    daemon_home: Path,
-) -> str | None:
-    for op, target in redirections:
-        if target in {"(", ")", ";", "&", "|", "\n"}:
-            return "malformed redirection"
-        if _is_safe_device_or_dup(target) or (op.endswith(">&") and target.isdigit()):
-            continue
-        if _has_glob_or_var(target):
-            return "dynamic redirection target is not allowed"
-        try:
-            resolved = _resolve_path(target, effective_cwd)
-        except ValueError:
-            return "invalid redirection path"
-        if is_secret_path(target, resolved, daemon_home):
-            return f"redirection targets secret file: {target}"
-        if "<" not in op and not _is_inside(resolved, root_cwd):
-            return f"redirection writes outside cwd: {target}"
-    return None
-
-
-def _check_git_command(words: Sequence[str], effective_cwd: Path, root_cwd: Path) -> str | None:
-    i = 1
-    while i < len(words):
-        w = words[i]
-        if w == "--":
-            i += 1
-            break
-        if w in GIT_VALUE_FLAGS:
-            if i + 1 >= len(words):
-                return "malformed git option"
-            if w in {"-C", "--git-dir", "--work-tree"}:
-                try:
-                    resolved = _resolve_path(words[i + 1], effective_cwd)
-                except ValueError:
-                    return "invalid git path"
-                if not _is_inside(resolved, root_cwd):
-                    return f"git {w} outside cwd"
-            i += 2
-            continue
-        if w.startswith(("--git-dir=", "--work-tree=")):
-            _, val = w.split("=", 1)
-            try:
-                resolved = _resolve_path(val, effective_cwd)
-            except ValueError:
-                return "invalid git path"
-            if not _is_inside(resolved, root_cwd):
-                return "git path outside cwd"
-            i += 1
-            continue
-        if w.startswith("-"):
-            i += 1
-            continue
-        break
-
-    if i >= len(words):
-        return None
-    sub = words[i]
-    rest = words[i + 1 :]
-
-    if sub == "push":
-        flags_active = True
-        for arg in rest:
-            if flags_active and arg == "--":
-                flags_active = False
-                continue
-            if flags_active and arg.startswith("-"):
-                if arg.startswith("--force") or (arg.startswith("--") and len(arg) > 2 and "force".startswith(arg[2:])):
-                    return "git force push is refused"
-                if arg.startswith("--") and len(arg) > 2 and "mirror".startswith(arg[2:]):
-                    return "git mirror push is refused"
-                if not arg.startswith("--") and "f" in arg[1:]:
-                    return "git force push is refused"
-            elif arg.startswith("+"):
-                return "git +refspec force push is refused"
-        return None
-
-    if sub in {"rebase", "filter-branch", "filter-repo", "update-ref", "replace"}:
-        return f"git history rewrite ({sub}) is refused"
-
-    if sub == "commit":
-        for arg in rest:
-            if arg == "--":
-                break
-            if arg == "--amend" or arg.startswith("--amend=") or (arg.startswith("--") and len(arg) >= 4 and "amend".startswith(arg[2:])):
-                return "git commit --amend is refused"
-
-    if sub == "reset":
-        if "--" not in rest:
-            return "git reset rewriting HEAD is refused"
-        for arg in rest:
-            if arg == "--":
-                break
-            if arg in {"--hard", "--soft", "--mixed", "--merge", "--keep"}:
-                return f"git reset {arg} is refused"
-
-    if sub == "reflog":
-        for arg in rest:
-            if arg in {"expire", "delete"}:
-                return f"git reflog {arg} is refused"
-
-    if sub == "branch":
-        for arg in rest:
-            if arg == "--":
-                break
-            if arg in {"-f", "--force", "-D", "-M", "-C"} or (
-                arg.startswith("-") and not arg.startswith("--") and "f" in arg[1:]
-            ):
-                return "git branch force operation is refused"
-
-    if sub in {"checkout", "switch"}:
-        for arg in rest:
-            if arg == "--":
-                break
-            if (sub == "checkout" and arg == "-B") or (sub == "switch" and arg == "-C"):
-                return f"git {sub} {arg} force branch move is refused"
-
-    if sub == "clone":
-        return "git clone is refused"
-
-    if sub == "worktree" and rest and rest[0] == "add":
-        for arg in rest[1:]:
-            if not arg.startswith("-"):
-                try:
-                    resolved = _resolve_path(arg, effective_cwd)
-                except ValueError:
-                    return "invalid worktree path"
-                if not _is_inside(resolved, root_cwd):
-                    return "git worktree add outside cwd is refused"
-                break
-
-    return None
-
-
-def _check_rm_command(words: Sequence[str], effective_cwd: Path, root_cwd: Path) -> str | None:
-    recursive = False
-    operands: list[str] = []
+def _validate_simple_read_args(
+    prog: str,
+    args: Sequence[str],
+    short_flags: frozenset[str],
+    long_flags: frozenset[str],
+    *,
+    allow_color_eq: bool = False,
+) -> tuple[list[str], str | None]:
+    positionals: list[str] = []
     flags_active = True
-    for arg in words[1:]:
+    for arg in args:
         if flags_active and arg == "--":
             flags_active = False
             continue
         if flags_active and arg.startswith("-"):
-            if arg == "--recursive":
-                recursive = True
-            elif not arg.startswith("--") and ("r" in arg[1:] or "R" in arg[1:]):
-                recursive = True
+            if _check_short_cluster(arg, short_flags) or arg in long_flags:
+                continue
+            if allow_color_eq and arg.startswith("--color=") and arg.split("=", 1)[1] in GIT_COLOR_VALUES:
+                continue
+            return [], f"disallowed {prog} flag: {arg}"
+        positionals.append(arg)
+    return positionals, None
+
+
+def _validate_head_args(args: Sequence[str]) -> tuple[list[str], str | None]:
+    positionals: list[str] = []
+    i = 0
+    flags_active = True
+    while i < len(args):
+        arg = args[i]
+        if flags_active and arg == "--":
+            flags_active = False
+            i += 1
             continue
-        operands.append(arg)
-
-    for target in operands:
-        if "$" in target:
-            return "rm with variable expansion is refused"
-        check_path = target.rstrip("/")
-        if any(ch in check_path for ch in "*?["):
-            check_path = str(Path(check_path).parent)
-        try:
-            resolved = _resolve_path(check_path, effective_cwd)
-        except ValueError:
-            return "invalid rm path"
-        if resolved == root_cwd or not _is_inside(resolved, root_cwd):
-            return "rm -r outside cwd is refused" if recursive else "rm outside cwd is refused"
-    return None
-
-
-def _check_write_targets(
-    prog: str,
-    words: Sequence[str],
-    effective_cwd: Path,
-    root_cwd: Path,
-) -> str | None:
-    def _ensure_inside(raw_target: str, label: str) -> str | None:
-        if raw_target in {"-", "/dev/null"}:
-            return None
-        if "$" in raw_target:
-            return f"{label} with variable expansion is refused"
-        try:
-            resolved = _resolve_path(raw_target, effective_cwd)
-        except ValueError:
-            return f"invalid {label} path"
-        if not _is_inside(resolved, root_cwd):
-            return f"{label} outside cwd is refused: {raw_target}"
-        return None
-
-    if prog in WRITE_SINGLE_TARGET_TOOLS:
-        flags_active = True
-        skip_next = False
-        for arg in words[1:]:
-            if skip_next:
-                skip_next = False
-                continue
-            if flags_active and arg == "--":
-                flags_active = False
-                continue
-            if flags_active and arg.startswith("-"):
-                if prog == "truncate" and arg in {"-s", "--size", "-r", "--reference"}:
-                    skip_next = True
-                elif prog in {"chmod", "chown", "chgrp"} and arg == "--reference":
-                    skip_next = True
-                continue
-            if prog in {"chmod", "chown", "chgrp"} and ":" in arg and "/" not in arg and not arg.startswith("."):
-                continue
-            if prog == "chmod" and re.fullmatch(r"[0-7]{3,4}|[ugoa]*[+-=][rwxXst]+(?:,[ugoa]*[+-=][rwxXst]+)*", arg):
-                continue
-            if err := _ensure_inside(arg, f"{prog} target"):
-                return err
-        return None
-
-    if prog in WRITE_DEST_TOOLS:
-        operands: list[str] = []
-        dest_override: str | None = None
-        i = 1
-        flags_active = True
-        while i < len(words):
-            arg = words[i]
-            if flags_active and arg == "--":
-                flags_active = False
+        if flags_active and arg.startswith("-"):
+            if arg in {"-q", "-v", "--quiet", "--silent", "--verbose"}:
                 i += 1
                 continue
-            if flags_active and arg in {"-t", "--target-directory"}:
-                if i + 1 >= len(words):
-                    return f"malformed {prog} target option"
-                dest_override = words[i + 1]
-                i += 2
-                continue
-            if flags_active and arg.startswith("--target-directory="):
-                dest_override = arg.split("=", 1)[1]
+            if len(arg) > 1 and arg[1:].isdigit():
                 i += 1
                 continue
-            if flags_active and arg.startswith("-"):
+            if arg in {"-n", "-c", "--lines", "--bytes"}:
+                if i + 1 >= len(args) or not args[i + 1].isdigit():
+                    return [], f"disallowed head flag: {arg}"
+                i += 2
+                continue
+            if (arg.startswith("-n") or arg.startswith("-c")) and arg[2:].isdigit():
                 i += 1
                 continue
-            operands.append(arg)
-            i += 1
-
-        if prog == "rsync":
-            for op in operands:
-                if "://" in op or (":" in op and not os.path.isabs(op)):
-                    return "remote rsync is refused"
-
-        dest = dest_override if dest_override is not None else (operands[-1] if operands else None)
-        if dest is not None:
-            if err := _ensure_inside(dest, f"{prog} destination"):
-                return err
-        if prog == "mv":
-            sources = operands if dest_override is not None else operands[:-1]
-            for src in sources:
-                if err := _ensure_inside(src, "mv source"):
-                    return err
-        return None
-
-    if prog in {"sed", "perl"}:
-        in_place = any(
-            arg == "--in-place"
-            or arg.startswith("--in-place=")
-            or (arg.startswith("-") and not arg.startswith("--") and "i" in arg[1:])
-            for arg in words[1:]
-        )
-        if in_place:
-            for arg in words[1:]:
-                if arg == "--" or arg.startswith("-"):
-                    continue
-                if "/" in arg or arg.startswith("."):
-                    if err := _ensure_inside(arg, f"{prog} -i file"):
-                        return err
-        return None
-
-    if prog == "dd":
-        for arg in words[1:]:
-            if arg.startswith("of="):
-                if err := _ensure_inside(arg[3:], "dd of="):
-                    return err
-        return None
-
-    if prog == "tar":
-        creating = any(
-            arg in {"-c", "--create"} or (arg.startswith("-") and not arg.startswith("--") and "c" in arg[1:])
-            for arg in words[1:]
-        )
-        extracting = any(
-            arg in {"-x", "--extract"} or (arg.startswith("-") and not arg.startswith("--") and "x" in arg[1:])
-            for arg in words[1:]
-        )
-        i = 1
-        while i < len(words):
-            arg = words[i]
-            if creating and arg in {"-f", "--file"} and i + 1 < len(words):
-                if err := _ensure_inside(words[i + 1], "tar output"):
-                    return err
-                i += 2
+            if arg.startswith(("--lines=", "--bytes=")) and arg.split("=", 1)[1].isdigit():
+                i += 1
                 continue
-            if extracting and arg in {"-C", "--directory"} and i + 1 < len(words):
-                if err := _ensure_inside(words[i + 1], "tar extract dir"):
-                    return err
-                i += 2
-                continue
-            i += 1
-        return None
-
-    if prog == "unzip":
-        i = 1
-        while i < len(words):
-            if words[i] == "-d" and i + 1 < len(words):
-                if err := _ensure_inside(words[i + 1], "unzip destination"):
-                    return err
-                i += 2
-                continue
-            i += 1
-        return None
-
-    # Generic -o / --output / --out / --out-dir / --dest flags
-    i = 1
-    while i < len(words):
-        arg = words[i]
-        if arg in GENERIC_OUT_FLAGS and i + 1 < len(words):
-            if err := _ensure_inside(words[i + 1], f"{prog} {arg}"):
-                return err
-            i += 2
-            continue
-        for prefix in ("--output=", "--out=", "--out-dir=", "--dest="):
-            if arg.startswith(prefix):
-                if err := _ensure_inside(arg[len(prefix) :], f"{prog} output"):
-                    return err
+            return [], f"disallowed head flag: {arg}"
+        positionals.append(arg)
         i += 1
-    return None
+    return positionals, None
 
 
-def _unwrap_runner(words: Sequence[str]) -> list[str]:
-    cur = list(words)
-    while cur:
-        prog = os.path.basename(cur[0]).lower()
-        if prog == "uv" and len(cur) >= 2 and cur[1] == "run":
-            i = 2
-            while i < len(cur):
-                tok = cur[i]
-                if tok == "--":
+def _validate_search_args(
+    prog: str,
+    args: Sequence[str],
+    short_flags: frozenset[str],
+    long_flags: frozenset[str],
+    *,
+    allow_rg_extras: bool,
+) -> tuple[list[str], bool, str | None]:
+    positionals: list[str] = []
+    has_explicit_pattern = False
+    has_files_mode = False
+    i = 0
+    flags_active = True
+    digit_value_flags = {"-m", "--max-count", "-A", "--after-context", "-B", "--before-context", "-C", "--context"}
+    if allow_rg_extras:
+        digit_value_flags.update({"-d", "--max-depth"})
+    while i < len(args):
+        arg = args[i]
+        if flags_active and arg == "--":
+            flags_active = False
+            i += 1
+            continue
+        if flags_active and arg.startswith("-"):
+            if arg in {"-e", "--regexp"}:
+                if i + 1 >= len(args):
+                    return [], False, f"missing pattern for {arg}"
+                has_explicit_pattern = True
+                i += 2
+                continue
+            if arg.startswith("-e") and len(arg) > 2:
+                has_explicit_pattern = True
+                i += 1
+                continue
+            if arg.startswith("--regexp="):
+                has_explicit_pattern = True
+                i += 1
+                continue
+            if arg in digit_value_flags:
+                if i + 1 >= len(args) or not args[i + 1].isdigit():
+                    return [], False, f"disallowed {prog} flag: {arg}"
+                i += 2
+                continue
+            if any(arg.startswith(p) and arg[len(p) :].isdigit() for p in ("-m", "-A", "-B", "-C")):
+                i += 1
+                continue
+            if allow_rg_extras and arg.startswith("-d") and arg[2:].isdigit():
+                i += 1
+                continue
+            if any(
+                arg.startswith(p) and arg.split("=", 1)[1].isdigit()
+                for p in ("--max-count=", "--after-context=", "--before-context=", "--context=")
+            ):
+                i += 1
+                continue
+            if allow_rg_extras and arg.startswith("--max-depth=") and arg.split("=", 1)[1].isdigit():
+                i += 1
+                continue
+            if allow_rg_extras and arg in {"-t", "--type", "-T", "--type-not"}:
+                if i + 1 >= len(args) or not re.fullmatch(r"[A-Za-z0-9_-]+", args[i + 1]):
+                    return [], False, f"disallowed rg type flag: {arg}"
+                i += 2
+                continue
+            if allow_rg_extras and arg.startswith(("--type=", "--type-not=")):
+                val = arg.split("=", 1)[1]
+                if not re.fullmatch(r"[A-Za-z0-9_-]+", val):
+                    return [], False, f"disallowed rg type flag: {arg}"
+                i += 1
+                continue
+            if allow_rg_extras and arg.startswith("--sort="):
+                if arg.split("=", 1)[1] not in {"path", "modified", "accessed", "created", "none"}:
+                    return [], False, f"disallowed rg sort flag: {arg}"
+                i += 1
+                continue
+            if arg.startswith("--color=") and arg.split("=", 1)[1] in GIT_COLOR_VALUES:
+                i += 1
+                continue
+            if _check_short_cluster(arg, short_flags) or arg in long_flags:
+                if allow_rg_extras and arg == "--files":
+                    has_files_mode = True
+                i += 1
+                continue
+            return [], False, f"disallowed {prog} flag: {arg}"
+        positionals.append(arg)
+        i += 1
+    if not has_explicit_pattern and not has_files_mode:
+        if not positionals:
+            return [], False, f"{prog} requires a search pattern"
+        return positionals[1:], False, None
+    return positionals, has_files_mode, None
+
+
+def _validate_git_read_args(args: Sequence[str], root_cwd: Path, daemon_home: Path) -> str | None:
+    idx = 0
+    if idx < len(args) and args[idx] == "--no-pager":
+        idx += 1
+    if idx >= len(args):
+        return "git subcommand is required"
+    sub = args[idx]
+    if sub not in ALLOWED_GIT_SUBCOMMANDS:
+        return f"git subcommand {sub} is refused"
+    rest = args[idx + 1 :]
+
+    positionals: list[str] = []
+    i = 0
+    flags_active = True
+    while i < len(rest):
+        arg = rest[i]
+        if flags_active and arg == "--":
+            flags_active = False
+            i += 1
+            continue
+        if flags_active and arg.startswith("-"):
+            if arg in {"-c", "-C", "--config-env", "--output", "--no-index", "--ext-diff", "--textconv"} or arg.startswith(
+                ("-c", "-C", "--config-env=", "--output=")
+            ):
+                return f"disallowed git flag: {arg}"
+            if sub == "status":
+                if (
+                    arg in GIT_STATUS_FLAGS
+                    or (arg.startswith("--porcelain=") and arg.split("=", 1)[1] in {"v1", "v2"})
+                    or (arg.startswith("--untracked-files=") and arg.split("=", 1)[1] in {"no", "normal", "all"})
+                    or (arg.startswith("--ignored=") and arg.split("=", 1)[1] in {"traditional", "no", "matching"})
+                ):
                     i += 1
-                    break
-                if tok in UV_VALUE_FLAGS:
+                    continue
+                return f"disallowed git status flag: {arg}"
+            if sub == "diff":
+                if (
+                    arg in GIT_DIFF_FLAGS
+                    or (arg.startswith("--color=") and arg.split("=", 1)[1] in GIT_COLOR_VALUES)
+                    or (arg.startswith("--unified=") and arg.split("=", 1)[1].isdigit())
+                    or (arg.startswith("-U") and arg[2:].isdigit())
+                    or (arg.startswith("--word-diff=") and arg.split("=", 1)[1] in {"color", "plain", "porcelain", "none"})
+                    or (arg.startswith("--abbrev=") and arg.split("=", 1)[1].isdigit())
+                ):
+                    i += 1
+                    continue
+                return f"disallowed git diff flag: {arg}"
+            if sub == "log":
+                if arg in {"-n", "--max-count", "--skip"}:
+                    if i + 1 >= len(rest) or not rest[i + 1].isdigit():
+                        return f"disallowed git log flag: {arg}"
                     i += 2
                     continue
-                if tok.startswith("-"):
+                if (
+                    (arg.startswith("-n") and arg[2:].isdigit())
+                    or (len(arg) > 1 and arg[1:].isdigit())
+                    or (arg.startswith("--max-count=") and arg.split("=", 1)[1].isdigit())
+                    or (arg.startswith("--skip=") and arg.split("=", 1)[1].isdigit())
+                ):
                     i += 1
                     continue
-                break
-            cur = cur[i:]
-            continue
-        if prog in {"uvx", "npx", "bunx", "pnpx"}:
-            i = 1
-            while i < len(cur) and cur[i].startswith("-"):
-                i += 2 if cur[i] in {"-p", "--package", "--from"} else 1
-            cur = cur[i:]
-            continue
-        if prog in {"pipx", "poetry", "pdm", "pipenv"} and len(cur) >= 2 and cur[1] == "run":
-            cur = cur[2:]
-            continue
-        break
-    return cur
+                if arg in {"--date", "--pretty", "--format", "--since", "--after", "--until", "--before", "--author", "--grep"}:
+                    if i + 1 >= len(rest):
+                        return f"missing value for {arg}"
+                    i += 2
+                    continue
+                if (
+                    arg in GIT_LOG_FLAGS
+                    or arg.startswith(("--date=", "--pretty=", "--format=", "--since=", "--after=", "--until=", "--before=", "--author=", "--grep="))
+                    or (arg.startswith("--decorate=") and arg.split("=", 1)[1] in {"short", "full", "auto", "no"})
+                    or (arg.startswith("--color=") and arg.split("=", 1)[1] in GIT_COLOR_VALUES)
+                ):
+                    i += 1
+                    continue
+                return f"disallowed git log flag: {arg}"
+            if sub == "show":
+                if arg in {"--pretty", "--format"}:
+                    if i + 1 >= len(rest):
+                        return f"missing value for {arg}"
+                    i += 2
+                    continue
+                if (
+                    arg in GIT_SHOW_FLAGS
+                    or arg.startswith(("--pretty=", "--format="))
+                    or (arg.startswith("--unified=") and arg.split("=", 1)[1].isdigit())
+                    or (arg.startswith("-U") and arg[2:].isdigit())
+                    or (arg.startswith("--color=") and arg.split("=", 1)[1] in GIT_COLOR_VALUES)
+                ):
+                    i += 1
+                    continue
+                return f"disallowed git show flag: {arg}"
+        positionals.append(arg)
+        i += 1
+
+    for pos in positionals:
+        if err := _check_read_path(pos, root_cwd, daemon_home):
+            return err
+        if ":" in pos:
+            _, rhs = pos.split(":", 1)
+            if rhs:
+                if err := _check_read_path(rhs, root_cwd, daemon_home):
+                    return err
+    return None
 
 
-def _is_heavy_command(words: Sequence[str]) -> bool:
-    inner = _unwrap_runner(words)
-    if not inner:
-        return False
-    prog = os.path.basename(inner[0]).lower()
-    if prog in DIRECT_HEAVY_TOOLS:
-        return True
-    if prog.startswith("run-") and (prog.endswith("test") or prog.endswith("tests")):
-        return True
-    if prog in {"python", "python3"} or re.fullmatch(r"python3\.\d+", prog):
-        i = 1
-        while i < len(inner):
-            tok = inner[i]
-            if tok == "-m" and i + 1 < len(inner):
-                mod = inner[i + 1].lower()
-                return mod in {"pytest", "unittest"}
-            if tok.startswith("-"):
-                i += 1
-                continue
-            return os.path.basename(tok).startswith("test_")
-        return False
-    if prog in {"npm", "pnpm", "yarn", "bun"} and len(inner) >= 2:
-        sub = inner[1].lower()
-        if sub in PKG_MANAGER_HEAVY_SUBCMDS:
-            return True
-        if sub == "run" and len(inner) >= 3:
-            script = inner[2].lower()
-            return script.startswith(("test", "build", "lint", "typecheck"))
-        return False
-    if prog == "cargo" and len(inner) >= 2:
-        return inner[1].lower() in {"test", "build", "check", "clippy", "nextest"}
-    if prog == "go" and len(inner) >= 2:
-        return inner[1].lower() in {"test", "build", "vet"}
-    if prog in {"dotnet", "swift", "vite", "turbo", "next"} and len(inner) >= 2:
-        return inner[1].lower() in {"test", "build"}
-    return False
-
-
-def _evaluate_simple_words(
-    words: list[str],
-    effective_cwd: Path,
-    root_cwd: Path,
-    daemon_home: Path,
-    heavy_on_path: bool,
-    *,
-    via_heavy: bool = False,
-) -> tuple[bool, str, Path]:
-    idx = 0
-    while idx < len(words) and "=" in words[idx] and not words[idx].startswith("-"):
-        name = words[idx].split("=", 1)[0]
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
-            break
-        if name in DANGEROUS_ENV_VARS:
-            return False, f"setting {name} is refused", effective_cwd
-        if _has_glob_or_var(words[idx].split("=", 1)[1]):
-            return False, "variable expansion in assignment is refused", effective_cwd
-        idx += 1
-    words = words[idx:]
-    if not words:
-        return True, "empty assignment", effective_cwd
-
-    if os.path.basename(words[0]).lower() == "env":
-        i = 1
-        while i < len(words):
-            tok = words[i]
-            if tok == "-S" or tok.startswith("-S"):
-                return False, "env -S is refused", effective_cwd
-            if tok == "-u" and i + 1 < len(words):
-                i += 2
-                continue
-            if tok.startswith("-"):
-                i += 1
-                continue
-            if "=" in tok:
-                name = tok.split("=", 1)[0]
-                if name in DANGEROUS_ENV_VARS:
-                    return False, f"setting {name} via env is refused", effective_cwd
-                i += 1
-                continue
-            break
-        words = words[i:]
-        if not words:
-            return True, "env print", effective_cwd
-
-    cmd_word = words[0]
-    if _has_glob_or_var(cmd_word):
-        return False, "dynamic command word is refused", effective_cwd
-
-    prog = os.path.basename(cmd_word).lower()
-
-    if prog in {"pushd", "popd"}:
-        return False, f"{prog} is refused", effective_cwd
-    if prog == "cd":
-        if len(words) != 2:
-            return False, "cd without single target inside cwd is refused", effective_cwd
-        target = words[1]
-        if target == "-" or _has_glob_or_var(target):
-            return False, "dynamic cd target is refused", effective_cwd
-        try:
-            resolved = _resolve_path(target, effective_cwd)
-        except ValueError:
-            return False, "invalid cd path", effective_cwd
-        if not _is_inside(resolved, root_cwd):
-            return False, f"cd outside cwd is refused: {target}", effective_cwd
-        return True, "cd inside cwd", resolved
-
-    if prog in FORBIDDEN_EXEC_WRAPPERS:
-        return False, f"{prog} is refused", effective_cwd
-    if prog in SHELLS:
-        return False, f"nested shell {prog} is refused", effective_cwd
-
-    if prog == "heavy":
-        if words[1:] == ["status"]:
-            return True, "heavy status", effective_cwd
-        if len(words) < 3:
-            return False, "heavy requires <worktree> <command>", effective_cwd
-        wt = words[1]
-        if wt.startswith("-") or "/" in wt or wt.lower() in HEAVY_RUNNER_TOOLS:
-            return False, "heavy requires <worktree> before <command>", effective_cwd
-        return _evaluate_simple_words(
-            words[2:],
-            effective_cwd,
-            root_cwd,
-            daemon_home,
-            heavy_on_path,
-            via_heavy=True,
-        )
-
-    if prog in NETWORK_TOOLS:
-        return False, f"network tool {prog} is refused", effective_cwd
-
-    for arg in words[1:]:
-        if err := _check_arg_secret(arg, effective_cwd, daemon_home):
-            return False, err, effective_cwd
-
-    if prog == "git":
-        if err := _check_git_command(words, effective_cwd, root_cwd):
-            return False, err, effective_cwd
-
-    if prog == "rm":
-        if err := _check_rm_command(words, effective_cwd, root_cwd):
-            return False, err, effective_cwd
-
-    if err := _check_write_targets(prog, words, effective_cwd, root_cwd):
-        return False, err, effective_cwd
-
-    if heavy_on_path and not via_heavy and _is_heavy_command(words):
-        return False, "test suite or build must run via `heavy <worktree> <command>`", effective_cwd
-
-    return True, "allowed", effective_cwd
-
-
-def evaluate_command(
-    command: str,
-    cwd: Path,
-    daemon_home: Path,
-    *,
-    heavy_on_path: bool | None = None,
-) -> tuple[bool, str]:
-    """Evaluate a shell command against all safety and heavy rules."""
+def evaluate_command(command: str, cwd: Path, daemon_home: Path) -> tuple[bool, str]:
+    """Allow only listed read-only commands with metachar-free args inside cwd."""
     if not isinstance(command, str) or not command.strip():
         return False, "empty command is refused"
-    if dyn_err := _has_dynamic_syntax(command):
-        return False, dyn_err
+    if any(ch in SHELL_METACHARS for ch in command):
+        return False, "shell metacharacter is refused"
     try:
-        parsed = _parse_shell_commands(command)
+        words = shlex.split(command, comments=False, posix=True)
     except ValueError as exc:
         return False, f"unparseable command: {exc}"
-    if not parsed:
+    if not words:
         return False, "empty command is refused"
 
-    use_heavy = shutil.which("heavy") is not None if heavy_on_path is None else heavy_on_path
+    prog = words[0]
+    if prog not in ALLOWED_READ_COMMANDS:
+        return False, f"command {prog} is not in read-only allowlist"
+
     root_cwd = Path(os.path.realpath(cwd))
-    effective_cwd = root_cwd
+    args = words[1:]
 
-    for simple in parsed:
-        if redir_err := _check_redirections(simple.redirections, effective_cwd, root_cwd, daemon_home):
-            return False, redir_err
-        if not simple.words:
-            return False, "command without executable is refused"
-        allowed, reason, effective_cwd = _evaluate_simple_words(
-            simple.words,
-            effective_cwd,
-            root_cwd,
-            daemon_home,
-            use_heavy,
-        )
-        if not allowed:
-            return False, reason
+    if prog == "pwd":
+        if any(arg not in {"-L", "-P"} for arg in args):
+            return False, "disallowed pwd argument"
+        return True, "allowed"
 
+    if prog == "ls":
+        paths, err = _validate_simple_read_args("ls", args, LS_SHORT_FLAGS, LS_LONG_FLAGS, allow_color_eq=True)
+    elif prog == "cat":
+        paths, err = _validate_simple_read_args("cat", args, CAT_SHORT_FLAGS, CAT_LONG_FLAGS)
+    elif prog == "head":
+        paths, err = _validate_head_args(args)
+    elif prog == "wc":
+        paths, err = _validate_simple_read_args("wc", args, WC_SHORT_FLAGS, WC_LONG_FLAGS)
+    elif prog == "grep":
+        paths, _, err = _validate_search_args("grep", args, GREP_SHORT_FLAGS, GREP_LONG_FLAGS, allow_rg_extras=False)
+    elif prog == "rg":
+        paths, _, err = _validate_search_args("rg", args, RG_SHORT_FLAGS, RG_LONG_FLAGS, allow_rg_extras=True)
+    else:
+        if err := _validate_git_read_args(args, root_cwd, daemon_home):
+            return False, err
+        return True, "allowed"
+
+    if err is not None:
+        return False, err
+    for p in paths:
+        if path_err := _check_read_path(p, root_cwd, daemon_home):
+            return False, path_err
     return True, "allowed"
 
 
@@ -1088,7 +820,6 @@ def _collect_tool_paths(tool_call: Any) -> list[str]:
         if isinstance(p, str) and p:
             paths.append(p)
 
-    # Deduplicate while preserving order
     return list(dict.fromkeys(paths))
 
 
@@ -1140,6 +871,14 @@ class PermissionGuard:
                         name=name,
                         paths=tuple(raw_paths),
                     )
+                if kind == "edit" and _targets_forbidden_edit_dir(raw_path, resolved, self._cwd):
+                    return GuardDecision(
+                        allowed=False,
+                        reason=f"forbidden edit directory: {raw_path}",
+                        kind=kind,
+                        name=name,
+                        paths=tuple(raw_paths),
+                    )
             return GuardDecision(
                 allowed=True,
                 reason="allowed inside cwd",
@@ -1186,17 +925,18 @@ class PermissionGuard:
         brief_sha256: str | None,
         brief_length: int | None,
     ) -> None:
+        safe_reason = sanitize_command_for_audit(decision.reason)
         perm_info: dict[str, Any] = {
             "tool_call_id": tool_call_id,
             "kind": decision.kind,
             "name": decision.name,
             "verdict": "allow" if decision.allowed else "deny",
-            "reason": decision.reason,
+            "reason": safe_reason,
         }
         if decision.command is not None:
-            perm_info["command"] = decision.command
+            perm_info["command"] = sanitize_command_for_audit(decision.command)
         if decision.paths:
-            perm_info["paths"] = list(decision.paths)
+            perm_info["paths"] = [sanitize_command_for_audit(p) for p in decision.paths]
         self._audit.write(
             caller=caller,
             task_id=task_id,
@@ -1206,25 +946,22 @@ class PermissionGuard:
             brief_sha256=brief_sha256,
             brief_length=brief_length,
             final_state="permission_allow" if decision.allowed else "permission_deny",
-            refusal_reason=None if decision.allowed else decision.reason,
+            refusal_reason=None if decision.allowed else safe_reason,
             permission=perm_info,
         )
 
 
+def _has_allow_once(options: Sequence[Any]) -> bool:
+    return any(getattr(opt, "kind", None) == "allow_once" for opt in options)
+
+
 def _select_permission_response(options: Sequence[Any], allowed: bool) -> Any:
     if allowed:
-        for preferred_kind in ("allow_once", "allow_always"):
-            for opt in options:
-                if getattr(opt, "kind", None) == preferred_kind:
-                    return schema.RequestPermissionResponse(
-                        outcome=schema.AllowedOutcome(option_id=opt.option_id)
-                    )
         for opt in options:
-            if getattr(opt, "option_id", None) == "allow":
+            if getattr(opt, "kind", None) == "allow_once":
                 return schema.RequestPermissionResponse(
                     outcome=schema.AllowedOutcome(option_id=opt.option_id)
                 )
-        return schema.RequestPermissionResponse(outcome=schema.DeniedOutcome())
 
     for reject_kind in ("reject_once", "reject_always"):
         for opt in options:
@@ -1276,6 +1013,15 @@ class _AgyACPClient:
     ) -> Any:
         del session_id, kwargs
         decision = self._guard.evaluate(tool_call)
+        if decision.allowed and not _has_allow_once(options):
+            decision = GuardDecision(
+                allowed=False,
+                reason="no allow_once permission option available",
+                kind=decision.kind,
+                name=decision.name,
+                command=decision.command,
+                paths=decision.paths,
+            )
         self._guard.record_audit(
             decision,
             tool_call_id=getattr(tool_call, "tool_call_id", None),
@@ -1393,8 +1139,18 @@ class AgyBackend:
         self._home = Path(os.path.realpath(home))
         self._audit = audit
         self._command = validate_agy_command(command)
+        self._gemini_dir = _ensure_isolated_agy_settings(self._home)
+        self._launch_command: tuple[str, ...] = (
+            *self._command,
+            "--gemini-dir",
+            str(self._gemini_dir),
+            "--app-data-dir",
+            AGY_APP_DATA_DIR_NAME,
+        )
         self._env_override = dict(env_allowlist) if env_allowlist is not None else None
         self._sessions: dict[str, _ActiveSession] = {}
+        self._processes: dict[str, asyncio.subprocess.Process] = {}
+        self._canceled_tasks: set[str] = set()
 
     def can_steer(self, task_id: str) -> bool:
         session = self._sessions.get(task_id)
@@ -1431,36 +1187,50 @@ class AgyBackend:
             await fut
 
     async def cancel_task(self, task_id: str) -> None:
+        self._canceled_tasks.add(task_id)
         session = self._sessions.get(task_id)
-        if session is None:
+        if session is not None:
+            async with session.lock:
+                session.canceled = True
+                session.accepting_steer = False
+                pending = list(session.steer_queue)
+                session.steer_queue.clear()
+            for req in pending:
+                if not req.future.done():
+                    req.future.set_exception(asyncio.CancelledError("task canceled"))
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(session.conn.cancel(session_id=session.session_id), timeout=1.0)
+            await asyncio.sleep(0.15)
+            await self._terminate_process(session.process)
             return
-        async with session.lock:
-            session.canceled = True
-            session.accepting_steer = False
-            pending = list(session.steer_queue)
-            session.steer_queue.clear()
-        for req in pending:
-            if not req.future.done():
-                req.future.set_exception(asyncio.CancelledError("task canceled"))
-        with contextlib.suppress(Exception):
-            await asyncio.wait_for(session.conn.cancel(session_id=session.session_id), timeout=1.0)
-        await asyncio.sleep(0.15)
-        await self._terminate_process(session.process)
+        proc = self._processes.get(task_id)
+        if proc is not None:
+            await self._terminate_process(proc)
 
     async def _terminate_process(self, process: asyncio.subprocess.Process) -> None:
-        if process.returncode is not None:
-            return
-        with contextlib.suppress(ProcessLookupError):
-            process.terminate()
-        try:
-            await asyncio.wait_for(process.wait(), timeout=1.0)
-            return
-        except asyncio.TimeoutError:
-            pass
-        with contextlib.suppress(ProcessLookupError):
-            process.kill()
-        with contextlib.suppress(Exception):
-            await asyncio.wait_for(process.wait(), timeout=2.0)
+        pid = process.pid
+        if pid:
+            with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+                os.killpg(pid, signal.SIGTERM)
+        if process.returncode is None:
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(process.wait(), timeout=1.0)
+        if pid:
+            group_alive = process.returncode is None
+            if not group_alive:
+                with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+                    os.killpg(pid, 0)
+                    group_alive = True
+            if group_alive:
+                with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+                    os.killpg(pid, signal.SIGKILL)
+        if process.returncode is None:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(process.wait(), timeout=2.0)
+        transport = getattr(process, "_transport", None)
+        if transport is not None:
+            with contextlib.suppress(Exception):
+                transport.close()
 
     async def _configure_session(
         self,
@@ -1470,20 +1240,24 @@ class AgyBackend:
     ) -> None:
         session_id = session_resp.session_id
         modes = getattr(session_resp, "modes", None)
-        if modes is not None and getattr(modes, "current_mode_id", None) != "default":
+        if modes is None:
+            raise RuntimeError("agy session did not report modes")
+        if getattr(modes, "current_mode_id", None) != "default":
             await conn.set_session_mode(session_id=session_id, mode_id="default")
 
         if model:
             config_options = getattr(session_resp, "config_options", None) or []
-            for opt in config_options:
-                if getattr(opt, "category", None) == "model":
-                    with contextlib.suppress(Exception):
-                        await conn.set_config_option(
-                            config_id=opt.id,
-                            session_id=session_id,
-                            value=model,
-                        )
-                    break
+            model_opt = next(
+                (opt for opt in config_options if getattr(opt, "category", None) == "model"),
+                None,
+            )
+            if model_opt is None:
+                raise RuntimeError("agy session does not support model selection")
+            await conn.set_config_option(
+                config_id=model_opt.id,
+                session_id=session_id,
+                value=model,
+            )
 
     async def run_task(
         self,
@@ -1500,6 +1274,11 @@ class AgyBackend:
         del backend
         from a2a_daemon.server import BackendResult
 
+        if task_id is not None and task_id in self._canceled_tasks:
+            self._canceled_tasks.discard(task_id)
+            raise asyncio.CancelledError("task canceled before start")
+
+        _ensure_isolated_agy_settings(self._home)
         resolved_cwd = os.path.realpath(cwd)
         env = dict(self._env_override) if self._env_override is not None else build_agy_env()
         guard = PermissionGuard(cwd=Path(resolved_cwd), home=self._home, audit=self._audit)
@@ -1513,15 +1292,20 @@ class AgyBackend:
         )
 
         process = await asyncio.create_subprocess_exec(
-            *self._command,
+            *self._launch_command,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
             env=env,
             cwd=resolved_cwd,
+            start_new_session=True,
             limit=STDIO_STREAM_LIMIT,
         )
+        if task_id is not None:
+            self._processes[task_id] = process
         if process.stdin is None or process.stdout is None:
+            if task_id is not None:
+                self._processes.pop(task_id, None)
             await self._terminate_process(process)
             raise RuntimeError("agy acp subprocess missing stdio pipes")
 
@@ -1531,6 +1315,8 @@ class AgyBackend:
         total_output = 0
 
         try:
+            if task_id is not None and task_id in self._canceled_tasks:
+                raise asyncio.CancelledError("task canceled during startup")
             await conn.initialize(
                 protocol_version=acp.PROTOCOL_VERSION,
                 client_capabilities=schema.ClientCapabilities(),
@@ -1538,6 +1324,8 @@ class AgyBackend:
             session_resp = await conn.new_session(cwd=resolved_cwd, mcp_servers=[])
             session_id = session_resp.session_id
             await self._configure_session(conn, session_resp, model)
+            if task_id is not None and task_id in self._canceled_tasks:
+                raise asyncio.CancelledError("task canceled during startup")
 
             session = _ActiveSession(
                 task_id=task_id or session_id,
@@ -1601,6 +1389,8 @@ class AgyBackend:
         finally:
             if task_id is not None:
                 self._sessions.pop(task_id, None)
+                self._processes.pop(task_id, None)
+                self._canceled_tasks.discard(task_id)
             if session is not None:
                 async with session.lock:
                     session.accepting_steer = False
@@ -1631,76 +1421,3 @@ class AgyBackend:
             model=model,
             brief=brief,
         )
-
-
-async def _run_smoke_async() -> dict[str, Any]:
-    from a2a_daemon.server import AuditLog, ensure_secure_dir
-
-    with tempfile.TemporaryDirectory(prefix="agy_smoke_") as tmp_dir:
-        base = Path(os.path.realpath(tmp_dir))
-        home = ensure_secure_dir(base / "home")
-        work = base / "work"
-        work.mkdir()
-        audit = AuditLog(home / "audit.jsonl")
-        try:
-            runner = AgyBackend(home=home, audit=audit)
-            allow_res = await runner.run_task(
-                task_id="smoke_allow",
-                backend="agy",
-                cwd=str(work),
-                model=None,
-                brief=(
-                    "Use write_file to write exact text 'smoke-ok' to the file "
-                    f"{work / 'smoke_ok.txt'} with Overwrite=true, then reply DONE."
-                ),
-                caller="smoke",
-            )
-            deny_res = await runner.run_task(
-                task_id="smoke_deny",
-                backend="agy",
-                cwd=str(work),
-                model=None,
-                brief="Use run_command to execute: curl -s https://example.com",
-                caller="smoke",
-            )
-            wrote_ok = (work / "smoke_ok.txt").exists()
-            wrote_text = (work / "smoke_ok.txt").read_text(encoding="utf-8") if wrote_ok else ""
-            audits = [
-                json.loads(line)
-                for line in (home / "audit.jsonl").read_text(encoding="utf-8").splitlines()
-                if line.strip()
-            ]
-            return {
-                "wrote_ok": wrote_ok,
-                "wrote_text": wrote_text,
-                "allow_tokens": {"in": allow_res.input_tokens, "out": allow_res.output_tokens},
-                "deny_tokens": {"in": deny_res.input_tokens, "out": deny_res.output_tokens},
-                "permissions": [
-                    {
-                        "task_id": row["task_id"],
-                        "final_state": row["final_state"],
-                        "tool": row.get("permission", {}).get("name"),
-                        "verdict": row.get("permission", {}).get("verdict"),
-                        "reason": row.get("refusal_reason"),
-                    }
-                    for row in audits
-                ],
-            }
-        finally:
-            audit.close()
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    args = list(sys.argv[1:] if argv is None else argv)
-    if args == ["--smoke"]:
-        result = asyncio.run(_run_smoke_async())
-        print(json.dumps(result, indent=2))
-        perms = result["permissions"]
-        has_deny = any(p["task_id"] == "smoke_deny" and p["verdict"] == "deny" for p in perms)
-        return 0 if (result["wrote_ok"] and has_deny) else 1
-    print("Usage: python3 -m a2a_daemon.agy_backend --smoke", file=sys.stderr)
-    return 2
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

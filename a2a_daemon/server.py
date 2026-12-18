@@ -613,6 +613,7 @@ class DaemonAgentExecutor(AgentExecutor):
         self._task_specs: dict[str, TaskSpec] = {}
         self._task_cwds: dict[str, str] = {}
         self._canceled_tasks: set[str] = set()
+        self._task_done: dict[str, asyncio.Event] = {}
 
     async def _check_runtime(self, spec: TaskSpec) -> tuple[str | None, str | None]:
         api_err = check_api_key(spec.backend, spec.caller_has_api_key)
@@ -640,6 +641,8 @@ class DaemonAgentExecutor(AgentExecutor):
         sem: asyncio.Semaphore | None = None
         acquired = False
         updater: TaskUpdater | None = None
+        done_evt = asyncio.Event()
+        self._task_done[task_id] = done_evt
 
         def _write_audit(final_state: str, **extra: Any) -> None:
             nonlocal audited
@@ -714,6 +717,10 @@ class DaemonAgentExecutor(AgentExecutor):
                     await _fail(runtime_err or "cwd validation failed")
                     return
 
+            if task_id in self._canceled_tasks:
+                _write_audit("canceled")
+                return
+
             await updater.start_work()
             logger.info("task=%s state=working backend=%s", task_id, spec.backend)
 
@@ -722,6 +729,9 @@ class DaemonAgentExecutor(AgentExecutor):
             self._task_cwds[task_id] = resolved_cwd
             if hasattr(backend_fn, "run_task"):
                 self._active_backends[task_id] = backend_fn
+                if task_id in self._canceled_tasks:
+                    _write_audit("canceled")
+                    return
                 maybe = backend_fn.run_task(
                     task_id=task_id,
                     backend=spec.backend,
@@ -763,6 +773,8 @@ class DaemonAgentExecutor(AgentExecutor):
         except asyncio.CancelledError:
             if not audited:
                 _write_audit("canceled")
+            if task_id in self._canceled_tasks:
+                return
             raise
         except Exception:
             if task_id in self._canceled_tasks:
@@ -785,6 +797,9 @@ class DaemonAgentExecutor(AgentExecutor):
             self._canceled_tasks.discard(task_id)
             if acquired and sem is not None:
                 sem.release()
+            done_evt_to_set = self._task_done.pop(task_id, None)
+            if done_evt_to_set is not None:
+                done_evt_to_set.set()
 
     def can_steer(self, task_id: str) -> bool:
         backend = self._active_backends.get(task_id)
@@ -829,8 +844,10 @@ class DaemonAgentExecutor(AgentExecutor):
         brief, brief_sha256, brief_length, brief_err = extract_brief(params.message)
         if brief_err is not None or brief is None:
             _refuse_steer(brief_err or "invalid brief", brief_sha256=brief_sha256, brief_length=brief_length)
+        assert brief is not None
 
         raw_meta = RequestContext(call_context=context, request=params, task_id=task_id).metadata
+        steer_caller_key = running_spec.caller_has_api_key
         if raw_meta:
             unknown = set(raw_meta.keys()) - ALLOWED_METADATA_KEYS
             if unknown:
@@ -838,15 +855,27 @@ class DaemonAgentExecutor(AgentExecutor):
             if "backend" in raw_meta and raw_meta["backend"] != running_spec.backend:
                 _refuse_steer("steer backend does not match running task", brief_sha256=brief_sha256, brief_length=brief_length)
             if "cwd" in raw_meta and raw_meta["cwd"] is not None:
-                if not isinstance(raw_meta["cwd"], str) or os.path.realpath(raw_meta["cwd"]) != running_cwd:
+                raw_cwd = raw_meta["cwd"]
+                if not isinstance(raw_cwd, str):
+                    _refuse_steer("steer cwd does not match running task", brief_sha256=brief_sha256, brief_length=brief_length)
+                try:
+                    resolved_steer_cwd = os.path.realpath(raw_cwd)
+                except (OSError, ValueError):
+                    _refuse_steer("steer cwd does not match running task", brief_sha256=brief_sha256, brief_length=brief_length)
+                if resolved_steer_cwd != running_cwd:
                     _refuse_steer("steer cwd does not match running task", brief_sha256=brief_sha256, brief_length=brief_length)
             if "model" in raw_meta and raw_meta["model"] is not None:
                 mval = raw_meta["model"]
                 if not isinstance(mval, str) or not MODEL_RE.fullmatch(mval):
                     _refuse_steer("invalid model", brief_sha256=brief_sha256, brief_length=brief_length)
-                if opus_err := check_opus_rule(mval, brief):
-                    _refuse_steer(opus_err, brief_sha256=brief_sha256, brief_length=brief_length)
-        elif opus_err := check_opus_rule(running_spec.model, brief):
+                if mval != running_spec.model:
+                    _refuse_steer("steer model does not match running task", brief_sha256=brief_sha256, brief_length=brief_length)
+            if "caller_has_api_key" in raw_meta:
+                ck_val = raw_meta["caller_has_api_key"]
+                if type(ck_val) is not bool:
+                    _refuse_steer("caller_has_api_key must be a boolean", brief_sha256=brief_sha256, brief_length=brief_length)
+                steer_caller_key = steer_caller_key or ck_val
+        if opus_err := check_opus_rule(running_spec.model, brief):
             _refuse_steer(opus_err, brief_sha256=brief_sha256, brief_length=brief_length)
 
         _, runtime_err = await self._check_runtime(
@@ -854,22 +883,37 @@ class DaemonAgentExecutor(AgentExecutor):
                 backend=running_spec.backend,
                 model=running_spec.model,
                 cwd=running_cwd,
-                caller_has_api_key=running_spec.caller_has_api_key,
+                caller_has_api_key=steer_caller_key,
             )
         )
         if runtime_err is not None:
             _refuse_steer(runtime_err, brief_sha256=brief_sha256, brief_length=brief_length)
 
-        assert brief is not None
         wait = not (params.HasField("configuration") and params.configuration.return_immediately)
-        await active.steer(
-            task_id,
-            brief=brief,
-            caller=caller,
-            brief_sha256=brief_sha256,
-            brief_length=brief_length,
-            wait=wait,
-        )
+        done_evt = self._task_done.get(task_id)
+        try:
+            await active.steer(
+                task_id,
+                brief=brief,
+                caller=caller,
+                brief_sha256=brief_sha256,
+                brief_length=brief_length,
+                wait=wait,
+            )
+        except (RuntimeError, asyncio.CancelledError):
+            self._audit.write(
+                caller=caller,
+                task_id=task_id,
+                backend=running_spec.backend,
+                model=running_spec.model,
+                cwd=running_cwd,
+                brief_sha256=brief_sha256,
+                brief_length=brief_length,
+                final_state="refused",
+                refusal_reason="task is no longer accepting steering",
+            )
+            _rpc_already_audited.set(True)
+            raise UnsupportedOperationError(message="task is no longer accepting steering") from None
         self._audit.write(
             caller=caller,
             task_id=task_id,
@@ -880,6 +924,23 @@ class DaemonAgentExecutor(AgentExecutor):
             brief_length=brief_length,
             final_state="steered",
         )
+        if wait:
+            if done_evt is not None:
+                await done_evt.wait()
+            deadline = time.monotonic() + 2.0
+            terminal_states = {
+                TaskState.TASK_STATE_COMPLETED,
+                TaskState.TASK_STATE_FAILED,
+                TaskState.TASK_STATE_CANCELED,
+            }
+            while True:
+                refreshed = await task_store.get(task_id, context)
+                if refreshed is not None and refreshed.status.state in terminal_states:
+                    if refreshed.status.state != TaskState.TASK_STATE_COMPLETED or len(refreshed.artifacts) > 0:
+                        return refreshed
+                if time.monotonic() >= deadline:
+                    return refreshed if refreshed is not None else task
+                await asyncio.sleep(0.01)
         refreshed = await task_store.get(task_id, context)
         return refreshed if refreshed is not None else task
 
