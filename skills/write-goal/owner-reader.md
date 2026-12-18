@@ -18,9 +18,7 @@ prompt carries:
 - one question: what would the owner object to here? Each finding quotes the
   ask, the correction or the principle above that it breaks.
 
-Dispatch it with an explicit model and `description: "Review: owner read of
-<goal>"`: on opus the dispatch guard needs a description that starts with
-review, design, diagnose, research, audit or verify.
+The project lead runs this read directly in its own thread (no subagents or worker sessions): never the epic that built the change.
 
 ## What it returns
 
@@ -40,15 +38,14 @@ sent back as work.
 
 ## Where it reads
 
-| Point | It reads | Model |
+| Point | It reads | Who reads |
 | --- | --- | --- |
-| The plan, before the first dispatch | the master plan, the goal, the Granted list | opus on R2 or design, else review worker |
-| Each implementer or fix dispatch | the subagent's prompt | review worker |
-| Each task: step 8 of the sequence | the evidence file, the walk, the running product | opus on R2, else review worker |
-| Each PR, before it opens | the body and the branch | opus on R2, else review worker |
-| Each message claiming done, merged or fixed | the message and its evidence | review worker |
+| The plan, before the first step | the master plan, the goal, the Granted list | project lead (or chief) in its own thread |
+| Each task: step 8 of the sequence | the evidence file, the walk, the running product | project lead in its own thread |
+| Each PR, before it opens | the body and the branch | project lead in its own thread |
+| Each message claiming done, merged or fixed | the message and its evidence | project lead in its own thread |
 
-The review worker runs on `agy` (`--level review`, `gemini-4-neon-xhigh`) in a repo whose `subagents` setting is `"agy"`; otherwise Claude Code Sonnet (the public default is `"claude"`).
+The project lead reviews directly in its own thread (no review subagents or worker sessions).
 
 Reviewers, the walker, the watch and the reader itself are not dispatches
 it reads. At a UI task it reads step 7's walker report and drives the
@@ -64,11 +61,10 @@ other points the result is a Log line.
 
 ## The watch
 
-Not a long-lived agent: a fresh worker pass (on `agy` in a repo whose `subagents` setting is `"agy"`; otherwise Claude Code Sonnet) the orchestrator dispatches at
-least every 30 minutes while In flight lists anything. It reads:
+The project lead runs the watch directly in its own thread (no subagents or worker sessions) at least every 30 minutes while In flight lists anything. It reads:
 
 - the progress file's diff since the last watch;
-- each In flight subagent's transcript entries stamped after the last
+- each In flight epic's screen or transcript entries stamped after the last
   `Watched:` time (each entry carries its time), never a whole transcript;
 - the corrections and asks the owner's reader carries.
 
@@ -77,9 +73,9 @@ in a session's prompt box is Claude Code's suggestion of what to type next,
 never the owner's instruction; a supervisor reading a session's screen
 acts on the transcript, not on the prompt box.
 
-It returns object or ask findings, as the reader does. The orchestrator acts
-the same turn: an object goes to the subagent that owns the work, or that
-subagent is stopped and redispatched (`subagents.md`); an ask goes under
+It returns object or ask findings, as the reader does. The project lead acts
+the same turn: an object is sent to the epic via `ade send` (or `hive_send`
+for Claude sessions); an ask goes under
 Waiting on and to the owner. Then `progress.py <slug> watch` stamps
 `Watched: <time>`; the first dispatch stamps the first. While work is in
 flight, `check-goal.py` fails a watch more than 45 minutes old, or none.

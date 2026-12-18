@@ -5,13 +5,13 @@ description: Use when the chief (L0) supervises project leads - reads each lead'
 
 # Supervising leads (`chief`, `L0`)
 
-The `supervise` duties belong to `chief` (`L0`), the owner's single interface. No separate `L1` chief-of-agents layer or subagent dispatch exists (`orchestrate` holds the full level table and lead rules).
+The `supervise` duties belong to `chief` (`L0`), the owner's single interface. loopkit uses three active roles only — `chief`, `lead`, and `epic` (one epic per goal set with `/goal`; each epic builds everything itself; no `L1` layer, no worker sessions, and no subagents; `orchestrate` holds the full level table and lead rules).
 
 | Role | Does | Reports to |
 | --- | --- | --- |
 | `chief` (`L0`) | owner's one interface; intake, goal scaffolding, mail, calendar, issue tracker; supervises leads | the owner |
 | `lead` (`L2`) | per repo group: picks epic models, queues extra work, runs up to `max_epics` (2, `max_l3` fallback) epics, reviews PRs in its own thread; stops itself when idle | `chief` |
-| `epic` (`L3`) | sizeable long-running builder (days of work) on Neon (`agy`), Sonnet or Opus in its own worktree; never starts a subagent | its `lead` |
+| `epic` (`L3`) | sizeable long-running builder (days of work) on Neon (`agy`), Sonnet or Opus in its own worktree; builds everything itself, never starts a worker session or subagent | its `lead` |
 
 ## Messaging
 
@@ -32,7 +32,7 @@ An epic is a sizeable, long-running Neon (`agy`), Sonnet, or Opus goal session. 
 5. Where a project has no lead, run `orchestrate`'s sweep directly (scaffold with `new-goal.py --level epic --parent <your name>`, review PRs in your own thread, clean up completed worktrees by exact path).
 6. Report to the owner: blockers, decisions (context, recommendation, interim action) and rulings at once; landings and hourly summaries in digests. Search earlier rulings before asking.
 7. Handle batched issue-tracker writes sent by leads (`<tracker>: <what, which issue, why, source>`).
-8. Start every session interactively and visibly via `ade new <branch> "<brief>" --progress <progress file>` with `--dangerously-skip-permissions` (no `agy -p`, one-shot `agy-run`, or hidden background agent processes). Never approve permission/trust prompts, start subagents, force-push, or change files via shell scripting (Read, Edit, Write only).
+8. Start every epic interactively via `ade goal <goal.txt>` (sets `/goal` by tmux, not `ade new` plus a typed brief; with `--dangerously-skip-permissions`, no `agy -p`, one-shot `agy-run`, worker sessions, or hidden background agent processes). Never approve permission/trust prompts, start subagents, force-push, or change files via shell scripting (Read, Edit, Write only).
 
 ## Shipping
 
