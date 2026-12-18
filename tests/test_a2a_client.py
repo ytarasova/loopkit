@@ -25,7 +25,7 @@ import sys
 import tempfile
 import threading
 import time
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 import unittest
 from unittest import mock
@@ -1307,6 +1307,14 @@ class PeerClientTests(unittest.TestCase):
             self.assertNotEqual(bad.stderr, "")
         self.assertEqual(len(self.requests), count)
 
+    def test_verify_usage_error_comes_before_the_text_is_read(self) -> None:
+        self._serve({"ok": True, "mark": "unknown", "sender": None})
+        missing = os.path.join(self.home, "nope.txt")
+        for digest in (("--text-file", missing), ("--sha256", "zz")):
+            res = self._run("verify", *digest, "--sender-pid", "77", "--hive-sender", "boss")
+            self.assertEqual(res.returncode, 2, res.stderr)
+        self.assertEqual(self.requests, [])
+
     def _audit(self, lines: list[object], raw_tail: bytes = b"") -> None:
         with open(os.path.join(self.home, "audit.jsonl"), "wb") as fh:
             for item in lines:
@@ -1366,6 +1374,7 @@ class PeerClientTests(unittest.TestCase):
         target = os.path.join(self.home, "real.jsonl")
         with open(target, "w") as fh:
             fh.write('{"event":"verify","agree":true}\n')
+        os.chmod(target, 0o600)  # so only O_NOFOLLOW can refuse the link
         os.symlink(target, path)
         res = self._run("shadow-report")
         self.assertEqual(res.returncode, 1)
@@ -1385,13 +1394,29 @@ class PeerClientTests(unittest.TestCase):
     def test_shadow_report_refuses_a_foreign_owner(self) -> None:
         self._audit([self._v(True, "a")])
         mod = _load_a2a_module()
-        with mock.patch.dict(os.environ, {"LOOPKIT_A2A_HOME": self.home}):
-            with mock.patch("sys.stdout") as out:
-                self.assertEqual(mod.main(["shadow-report"]), 0)
-                self.assertIn("compared=1", "".join(c.args[0] for c in out.write.call_args_list))
-            with mock.patch.object(os, "geteuid", return_value=os.geteuid() + 1), mock.patch("sys.stdout") as out, mock.patch("sys.stderr"):
-                self.assertEqual(mod.main(["shadow-report"]), 1)
-                self.assertNotIn("compared", "".join(c.args[0] for c in out.write.call_args_list))
+        real_fstat = os.fstat
+
+        def fstat_owned_by_other(*, home: bool, log: bool) -> Any:
+            def fake(fd: int) -> Any:
+                st = real_fstat(fd)
+                foreign = home if stat.S_ISDIR(st.st_mode) else log
+                return SimpleNamespace(st_mode=st.st_mode, st_size=st.st_size, st_uid=st.st_uid + 1 if foreign else st.st_uid)
+            return fake
+
+        def run(**foreign: bool) -> tuple[int, str, str]:
+            with mock.patch.dict(os.environ, {"LOOPKIT_A2A_HOME": self.home}), mock.patch.object(os, "fstat", fstat_owned_by_other(**foreign)):
+                with mock.patch("sys.stdout") as out, mock.patch("sys.stderr") as err:
+                    code = mod.main(["shadow-report"])
+            return code, "".join(c.args[0] for c in out.write.call_args_list), "".join(c.args[0] for c in err.write.call_args_list)
+
+        code, stdout, _ = run(home=False, log=False)
+        self.assertEqual(code, 0)
+        self.assertIn("compared=1", stdout)
+        for foreign, message in (({"home": True, "log": False}, "home is not"), ({"home": False, "log": True}, "audit log is not")):
+            code, stdout, stderr = run(**foreign)  # each owner check alone refuses
+            self.assertEqual(code, 1, foreign)
+            self.assertNotIn("compared", stdout)
+            self.assertIn(message, stderr, foreign)
 
     def test_shadow_report_refuses_a_symlinked_or_open_home(self) -> None:
         self._audit([self._v(True, "a")])
@@ -1407,6 +1432,59 @@ class PeerClientTests(unittest.TestCase):
             self.assertNotIn("compared", res.stdout)
         finally:
             os.chmod(self.home, 0o700)
+
+    def test_shadow_report_excludes_bytes_beyond_the_size_it_saw(self) -> None:
+        first = json.dumps(self._v(True, "a")).encode() + b"\n"
+        self._audit([self._v(True, "a"), self._v(False, "b"), self._v(True, "c")])
+        mod = _load_a2a_module()
+        real_fstat = os.fstat
+
+        def small(fd: int) -> Any:  # the log "grew" by two lines after the size was taken
+            st = real_fstat(fd)
+            return SimpleNamespace(st_mode=st.st_mode, st_uid=st.st_uid, st_size=len(first) if stat.S_ISREG(st.st_mode) else st.st_size)
+
+        with mock.patch.dict(os.environ, {"LOOPKIT_A2A_HOME": self.home}), mock.patch.object(os, "fstat", small), mock.patch("sys.stdout") as out:
+            self.assertEqual(mod.main(["shadow-report"]), 0)
+        self.assertIn("compared=1 agree=1 mismatch=0 consecutive=1", "".join(c.args[0] for c in out.write.call_args_list))
+
+    def test_shadow_report_a_shrunk_log_reports_what_was_read(self) -> None:
+        self._audit([self._v(True, "a"), self._v(True, "b")])
+        mod = _load_a2a_module()
+        real_fstat = os.fstat
+
+        def big(fd: int) -> Any:  # the log "shrank" after the size was taken
+            st = real_fstat(fd)
+            return SimpleNamespace(st_mode=st.st_mode, st_uid=st.st_uid, st_size=st.st_size * 3 if stat.S_ISREG(st.st_mode) else st.st_size)
+
+        with mock.patch.dict(os.environ, {"LOOPKIT_A2A_HOME": self.home}), mock.patch.object(os, "fstat", big), mock.patch("sys.stdout") as out:
+            self.assertEqual(mod.main(["shadow-report"]), 0)
+        self.assertIn("compared=2 agree=2", "".join(c.args[0] for c in out.write.call_args_list))
+
+    def test_shadow_report_a_log_of_exactly_the_window_is_not_truncated(self) -> None:
+        tail = 4 << 20
+        a = json.dumps(self._v(True, "a")).encode() + b"\n"
+        path = os.path.join(self.home, "audit.jsonl")
+        for extra, truncated in ((0, 0), (1, 1)):
+            with open(path, "wb") as fh:
+                fh.write(a + b"x" * (tail - len(a) - 1 + extra) + b"\n")
+            os.chmod(path, 0o600)
+            self.assertEqual(os.path.getsize(path), tail + extra)
+            self.assertIn(f"bad=1 truncated={truncated} ", self._report())
+
+    def test_shadow_report_unreadable_lines_are_bad_not_compared(self) -> None:
+        nan = b'{"time":"n","event":"verify","outcome":"ok","agree":true,"daemon_mark":"above","x":NaN}\n'
+        self._audit([self._v(True, "a")], raw_tail=b"\xff\xfe not utf-8\n" + nan + b"[" * 500_000 + b"\n")  # deep enough for a RecursionError
+        self.assertEqual(self._report(), "compared=1 agree=1 mismatch=0 consecutive=1 stamped=1 invalid=0 bad=3 truncated=0 last_mismatch=none spoof_refused=0")
+
+    def test_shadow_report_a_broken_claim_counts_only_on_an_ok_line(self) -> None:
+        self._audit([{"event": "verify", "outcome": "refused", "hive": "invalid"}, {"event": "verify", "hive": "invalid"}])
+        self.assertIn("invalid=0 bad=0", self._report())
+
+    def test_shadow_report_refuses_a_fifo_without_hanging(self) -> None:
+        os.mkfifo(os.path.join(self.home, "audit.jsonl"), 0o600)
+        res = self._run("shadow-report", timeout=10)
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertNotIn("compared", res.stdout)
 
     def test_shadow_report_reads_only_the_tail(self) -> None:
         line = json.dumps(self._v(False, "old")) + "\n"

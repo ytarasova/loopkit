@@ -378,9 +378,12 @@ class SessionRegistry:
         return "not_above"
 
 
-def _effective_mark(mark: str, sender_card: Mapping[str, Any] | None) -> str:
-    """The mark the client prints: unknown unless the sender has a valid name and an L0..L3 level (as the client's _sender_ok)."""
-    if mark == "unknown" or sender_card is None:
+def _effective_mark(mark: str, sender_card: Mapping[str, Any] | None, sender_pid: Any = None) -> str:
+    """The mark the client prints: unknown unless the sender has a valid name, an L0..L3 level and the asked pid (as the client's _sender_ok)."""
+    if mark not in ("above", "not_above") or sender_card is None:
+        return "unknown"
+    spid = sender_card.get("pid")
+    if not (type(spid) is int and spid == sender_pid):
         return "unknown"
     name, level = sender_card.get("name"), sender_card.get("level")
     if not (isinstance(name, str) and peer.SESSION_NAME_RE.fullmatch(name) and name.strip() != "" and name not in (".", "..")):
@@ -410,7 +413,7 @@ def _hive_audit_fields(req: Mapping[str, Any], mark: str, sender_card: Mapping[s
         isinstance(hsender, str) and peer.SESSION_NAME_RE.fullmatch(hsender) and hsender.strip() != "" and hsender not in (".", "..")
     ):
         return {"hive": "invalid"}
-    eff = _effective_mark(mark, sender_card)
+    eff = _effective_mark(mark, sender_card, req.get("sender_pid"))
     expect = sender_card["name"] if eff != "unknown" and sender_card else None
     return {"hive_mark": hmark, "hive_sender": hsender, "daemon_mark": eff, "agree": hmark == eff and hsender == expect}
 

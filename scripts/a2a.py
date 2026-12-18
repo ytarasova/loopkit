@@ -1000,11 +1000,11 @@ def _sender_ok(sender: Any, pid: int) -> bool:
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
-    digest = _text_digest(args)
-    request: dict[str, Any] = {"action": "verify", "sha256": digest, "sender_pid": args.sender_pid}
     if args.hive_sender is not None and args.hive_mark is None:
         print("error: --hive-sender needs --hive-mark", file=sys.stderr)
-        return 2  # a usage error, like a bad flag
+        return 2  # a usage error, like a bad flag, found before any file is read
+    digest = _text_digest(args)
+    request: dict[str, Any] = {"action": "verify", "sha256": digest, "sender_pid": args.sender_pid}
     if args.hive_mark is not None:  # audit-only claim from the old hive hook; it changes neither the mark nor the exit code
         request["hive"] = {"mark": args.hive_mark, "sender": args.hive_sender}
     reply = _peer_raw(resolve_home(args.home), request)
@@ -1051,7 +1051,7 @@ def _cmd_shadow_report(args: argparse.Namespace) -> int:
             os.lseek(fd, begin, os.SEEK_SET)
             data = b""
             while len(data) < size - begin and (chunk := os.read(fd, min(1 << 20, size - begin - len(data)))):
-                data += chunk
+                data += chunk  # a shorter read (the file shrank meanwhile) is fine: the report covers what was read
         finally:
             os.close(fd)
     except OSError as exc:
@@ -1067,15 +1067,15 @@ def _cmd_shadow_report(args: argparse.Namespace) -> int:
         if not raw.strip():
             continue
         try:
-            rec = json.loads(raw)
-        except (ValueError, RecursionError):
+            rec = json.loads(raw.decode("utf-8"), parse_constant=_no_json_constant)
+        except (ValueError, RecursionError):  # UnicodeDecodeError and a rejected NaN/Infinity are ValueErrors
             rec = None
         if not isinstance(rec, dict):
             bad += 1
             continue
         if rec.get("event") == "refusal" and rec.get("action") in ("verify", "stamp"):
             spoof += 1
-        elif rec.get("event") == "verify" and rec.get("hive") == "invalid":
+        elif rec.get("event") == "verify" and rec.get("outcome") == "ok" and rec.get("hive") == "invalid":
             invalid, run = invalid + 1, 0  # a broken claim is not a clean run
         elif (
             rec.get("event") == "verify"

@@ -413,7 +413,7 @@ class PeerRegistryServerTests(unittest.TestCase):
         self.assertEqual((line["mark"], line["hive_mark"], line["hive_sender"], line["agree"]), ("unknown", "unknown", None, True))
         # no claim: no claim fields at all
         _, line = self._hive_verify(sock_path, b"f", _ABSENT)
-        for key in ("hive", "hive_mark", "hive_sender", "agree"):
+        for key in ("hive", "hive_mark", "hive_sender", "daemon_mark", "agree"):
             self.assertNotIn(key, line)
         # invalid claims are ignored and noted
         for n, bad in enumerate((
@@ -425,7 +425,7 @@ class PeerRegistryServerTests(unittest.TestCase):
             reply, line = self._hive_verify(sock_path, f"bad{n}".encode(), bad)
             self.assertEqual(reply["mark"], "above", bad)
             self.assertEqual(line["hive"], "invalid", bad)
-            for key in ("hive_mark", "hive_sender", "agree"):
+            for key in ("hive_mark", "hive_sender", "daemon_mark", "agree"):
                 self.assertNotIn(key, line)
 
     def test_hive_claim_never_changes_mark_or_single_use(self) -> None:
@@ -1150,6 +1150,44 @@ class ServerServeIntegrationTests(unittest.TestCase):
 
             self.assertEqual(err_box, [])
             self.assertFalse((home / "peer.sock").exists())
+
+
+class EffectiveMarkTests(unittest.TestCase):
+    """The mark a client prints, and the hive agreement computed from it, for sender cards of every shape."""
+
+    @staticmethod
+    def _card(name: object, level: object, pid: object = 7) -> dict[str, object]:
+        return {"name": name, "level": level, "pid": pid}
+
+    def test_unknown_unless_name_level_pid_and_a_real_mark_are_all_valid(self) -> None:
+        eff = registry._effective_mark
+        self.assertEqual(eff("above", self._card("boss", "L0"), 7), "above")
+        self.assertEqual(eff("not_above", self._card("boss", "L3"), 7), "not_above")
+        for mark, card, pid in (
+            ("above", self._card("boss", None), 7), ("above", self._card("boss", "L4"), 7), ("above", self._card("boss", "l0"), 7),
+            ("above", self._card("   ", "L0"), 7), ("above", self._card(".", "L0"), 7), ("above", self._card("..", "L0"), 7),
+            ("above", self._card("a/b", "L0"), 7), ("above", self._card(None, "L0"), 7),
+            ("above", self._card("boss", "L0", pid=8), 7), ("above", self._card("boss", "L0", pid=True), 1),
+            ("above", self._card("boss", "L0", pid="7"), 7), ("above", self._card("boss", "L0", pid=None), None),
+            ("unknown", self._card("boss", "L0"), 7), ("maybe", self._card("boss", "L0"), 7), ("above", None, 7),
+        ):
+            self.assertEqual(eff(mark, card, pid), "unknown", (mark, card, pid))  # type: ignore[arg-type]
+
+    def test_agree_needs_the_name_only_when_the_effective_mark_is_known(self) -> None:
+        def fields(claim: object, mark: str, card: dict[str, object] | None, pid: int = 7) -> dict[str, object]:
+            return registry._hive_audit_fields({"hive": claim, "sender_pid": pid}, mark, card)
+
+        boss = self._card("boss", "L0")
+        got = fields({"mark": "above", "sender": "boss"}, "above", boss)  # a levelled sender with a valid name
+        self.assertEqual((got["daemon_mark"], got["agree"]), ("above", True))
+        for card in (self._card("boss", None), self._card("   ", "L0"), self._card(".", "L0"), self._card("boss", "L4")):
+            # unknown to the client: the old hive must claim unknown with no sender; the card's name must not leak into the comparison
+            got = fields({"mark": "unknown", "sender": None}, "not_above", card)
+            self.assertEqual((got["daemon_mark"], got["agree"]), ("unknown", True), card)
+            got = fields({"mark": "not_above", "sender": "boss"}, "not_above", card)
+            self.assertEqual((got["daemon_mark"], got["agree"]), ("unknown", False), card)
+        got = fields({"mark": "unknown", "sender": "boss"}, "unknown", boss)
+        self.assertEqual((got["daemon_mark"], got["agree"]), ("unknown", False))
 
 
 if __name__ == "__main__":
