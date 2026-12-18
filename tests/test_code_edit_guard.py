@@ -155,6 +155,36 @@ class Guard(unittest.TestCase):
         sub_bad = init_nested("sub_bad", json.dumps({"code_edit_exempt": ["unknown"]}))
         self.refused(f"{sub_bad}/note.md", env=chief, cwd=sub_bad)
 
+    def test_epic_sibling_worktree_allowed_and_other_parent_or_main_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            base = os.path.realpath(t)
+            main = f"{base}/main"
+            goal_a_state = f"{base}/goal-a/state-x"
+            goal_a_pr = f"{base}/goal-a/pr-work"
+            goal_b_pr = f"{base}/goal-b/other-work"
+            other_main = f"{base}/other-main"
+            other_wt = f"{base}/goal-a/other-repo-wt"
+
+            subprocess.run(["git", "init", "-q", "-b", "main", main], check=True, capture_output=True, env=GITENV)
+            self.git(main, "commit", "-q", "--allow-empty", "-m", "x")
+            self.git(main, "worktree", "add", "-q", goal_a_state, "-b", "state/goal-a")
+            self.git(main, "worktree", "add", "-q", goal_a_pr, "-b", "feat/pr-work")
+            self.git(main, "worktree", "add", "-q", goal_b_pr, "-b", "feat/other-work")
+
+            subprocess.run(["git", "init", "-q", "-b", "main", other_main], check=True, capture_output=True, env=GITENV)
+            self.git(other_main, "commit", "-q", "--allow-empty", "-m", "y")
+            self.git(other_main, "worktree", "add", "-q", other_wt, "-b", "feat/x")
+
+            for lv in ("L3", "epic"):
+                self.allowed(f"{goal_a_pr}/src/x.py", env={"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}, cwd=goal_a_state)
+            for lv in ("L2", "lead"):
+                self.refused(f"{goal_a_pr}/src/x.py", env={"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}, cwd=goal_a_state)
+            self.refused(f"{goal_a_pr}/.git", env=L3, cwd=goal_a_state)
+            self.refused(f"{main}/.git/worktrees/pr-work/config", env=L3, cwd=goal_a_state)
+            self.refused(f"{goal_b_pr}/src/x.py", env=L3, cwd=goal_a_state)
+            self.refused(f"{main}/src/x.py", env=L3, cwd=goal_a_state)
+            self.refused(f"{other_wt}/src/x.py", env=L3, cwd=goal_a_state)
+
 
 if __name__ == "__main__":
     unittest.main()
