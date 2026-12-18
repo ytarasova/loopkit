@@ -46,10 +46,10 @@ things:
 | `ends_at` | `pr`: the goal ends at an open PR the owner merges. `production`: it ships and ends on gates read after deploy, and gates need a window. |
 | `orchestrator`, `max_parallel` | The default orchestrator model (a goal can take another: the intent recommends Opus 5.5 or Fable 5.2, `write-goal/models.md`), and up to `max_parallel` subagents at once, each on the model its step names and in its own worktree. |
 | `subagents` | What runs below L3 (builds, reviews, diagnosis and research): `"claude"` (the default: today's rules) or `"agy"` (`write-goal/subagents.md`, Subagents on agy). L0 to L3 sessions are unchanged. |
-| `subagent_command` | Start command when `subagents` is `"agy"`; default `agy --dangerously-skip-permissions` (no `-p` and no `--model`, refused by `config.py` if present; `subagent_start(cfg, kind, risk)` composes `<subagent_command> --model <id> -p`). |
+| `subagent_command` | Start command when `subagents` is `"agy"`; default `agy --dangerously-skip-permissions` (no `-p` and no `--model`, refused by `config.py` if present; `config.subagent_start(cfg, kind, risk)` returns the start line up to the prompt, `<subagent_command> --model <id> -p`; the caller adds the prompt after it). |
 | `subagent_models` | `build` and `review`, both named when `subagents` is `"agy"`: each is one `"<id>"` or a table `{"R0": "<id>", "R1": "<id>", "R2": "<id>"}` naming every risk level, filled by the host. |
 | `subagent_models_allowed` | Regexes a named model in `subagent_models` must match (a host that allows one model family lists it here). |
-| `review_model_differs` | `false` by default; `true` makes the kit refuse a review model equal to the build model. |
+| `review_model_differs` | `false` by default; `true` compares at every risk level and makes the kit refuse a review model equal to the build model. |
 | `runner` | The one entry point for commands (`make`, `rake`, `just`, `./bin/dev`). Empty when the repo has none; then drop the runner sentence from the goal template. |
 | `bypass` | Backticked commands that skip the runner. The checker fails a goal or master plan that uses one. |
 | `goal_rules` | `{"text": "rule"}`: text every goal must keep, for rules a run here cannot do without. |
@@ -91,7 +91,7 @@ absolute paths before running anything from the target repo.
    (dependencies, `.env`, ports), and the last 30 commits for fixes that taught a lesson. State what you found.
 2. **Ask the frontier in one round,** numbered, each with your recommended
    answer: `owner`; `ends_at`; the model knobs (`orchestrator`, `subagents`,
-   `max_parallel`; recommend the defaults above); what is hands-off beyond the constitution's list (paid calls,
+   `max_parallel`; recommend the defaults above, and when the owner chooses `"agy"`, also ask for `subagent_models`); what is hands-off beyond the constitution's list (paid calls,
    deployed environments, another team's repo); who merges what; whether the repo has an issue tracker, and if so its parent
    issues by kind, its week label, how a tracker write is made, and the parent issue and track for work on the repo's own tooling and process, which also takes dev-loop, local-test-versus-CI and delivery-wait issues (each may carry a related link to the goal that owns the theme, never sit under it). Nothing a
    grep could answer.
