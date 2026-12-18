@@ -42,11 +42,13 @@ sent back as work.
 
 | Point | It reads | Model |
 | --- | --- | --- |
-| The plan, before the first dispatch | the master plan, the goal, the Granted list | opus |
-| Each implementer or fix dispatch | the subagent's prompt | sonnet |
-| Each task: step 8 of the sequence | the evidence file, the walk, the running product | the step's model or higher |
-| Each PR, before it opens | the body and the branch | opus on R2, else sonnet |
-| Each message claiming done, merged or fixed | the message and its evidence | sonnet |
+| The plan, before the first dispatch | the master plan, the goal, the Granted list | opus on R2 or design, else review worker |
+| Each implementer or fix dispatch | the subagent's prompt | review worker |
+| Each task: step 8 of the sequence | the evidence file, the walk, the running product | opus on R2, else review worker |
+| Each PR, before it opens | the body and the branch | opus on R2, else review worker |
+| Each message claiming done, merged or fixed | the message and its evidence | review worker |
+
+The review worker runs on `agy` (`--level review`, `gemini-4-neon-xhigh`) in a repo whose `subagents` setting is `"agy"`; otherwise Claude Code Sonnet (the public default is `"claude"`).
 
 Reviewers, the walker, the watch and the reader itself are not dispatches
 it reads. At a UI task it reads step 7's walker report and drives the
@@ -62,7 +64,7 @@ other points the result is a Log line.
 
 ## The watch
 
-Not a long-lived agent: a fresh sonnet pass the orchestrator dispatches at
+Not a long-lived agent: a fresh worker pass (on `agy` in a repo whose `subagents` setting is `"agy"`; otherwise Claude Code Sonnet) the orchestrator dispatches at
 least every 30 minutes while In flight lists anything. It reads:
 
 - the progress file's diff since the last watch;
@@ -96,9 +98,7 @@ flight, `check-goal.py` fails a watch more than 45 minutes old, or none.
 
 ## What the owner is told
 
-- Each PR reaches the owner as a message of its own, with its link, when it
-  opens and before any merge the run makes: one opened under the owner's own
-  login notifies nobody.
+- Blockers, decisions for the owner, and the owner's rulings go at once; PRs and merges reach the owner in digests, with their links (one opened under the owner's own login notifies nobody).
 - To the owner, "merged" means merged into main. A task combined into its
   plan branch is "in the plan branch".
 - The tracking page's link is in the first message of the run and in the

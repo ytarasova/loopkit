@@ -86,7 +86,7 @@ Evidence by level. Take the lowest level the change allows; the L2 may raise it,
 | --- | --- | --- | --- |
 | **R0** | Text, docs, config; outside every `risk_r2` path and `risk_r2_diff` pattern; at most 50 changed lines; text and docs only (a changed file not matched by `not_code`, and not under `plans_dir`, is not: R1 or R2); no logic. | CI green and one review line. No mutation. `check-pr.py` as it asks today. | 15 min |
 | **R1** | Ordinary logic. | The test first. Mutation (unless the repo's `mutation` setting is `none`): every mutant on the changed lines, with the repo's standard mutation tool, within the 10-minute box, covering tests only; `mutation: not-applicable, <why>` where there is no logic. One sonnet review, 2 rounds at most (1 in a repo with `"mutation": "none"`). `check-pr.py` as it asks today: Assurance, Evidence by use case with its live proof, Signal. A diff of at most about 200 changed lines (`r1_lines`; a warning). | 45 min |
-| **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An opus or fable review (or a gemini model, only gemini-4-neon-xhigh). Mutation (unless `mutation` is `none`): the full set of mutants for the diff, run with the repo's standard mutation tool, covering tests only, 20-minute box. Live proof and a signal. | 2 h |
+| **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An opus or fable review. Mutation (unless `mutation` is `none`): the full set of mutants for the diff, run with the repo's standard mutation tool, covering tests only, 20-minute box. Live proof and a signal. | 2 h |
 
 Verification uses the standard tool for the job: mutation with mutmut or cosmic-ray for Python and Stryker `--incremental` for
 TypeScript, lint with ruff, tests with the language's standard runner. A home-grown tool needs a stated reason and the L1's agreement.
@@ -141,9 +141,9 @@ scope change, an outward spec or R2: R0 and R1 start at once.
 6. Commit the three files on that branch and hand the owner the goal file.
 7. Starting the run. A long `/goal` typed or pasted into a running session
    lands as pasted text and never arms. Start the session with it as its first
-   argument (`claude --model sonnet "/goal <goal text>"`, `ade new <name> "/goal <goal text>" -a "${ADE_AGENT:-claude} --model sonnet"`),
+   argument (`claude --dangerously-skip-permissions --model sonnet "/goal <goal text>"`, `ade new <name> "/goal <goal text>" -a "${ADE_AGENT:-claude --dangerously-skip-permissions} --model sonnet"`),
    or send a short pointer goal that names the goal file and carries its
-   `Done means:` line. A goal session is never started on the default model. A session started this way runs with
+   `Done means:` line. A goal session is never started on the default model, and keeps
    `--dangerously-skip-permissions` (the `ADE_AGENT` setting). Then read the
    session for "Goal set"; without it no goal runs. A supervisor starting a goal for the owner sends
    [`templates/brief.md`](templates/brief.md) filled in: it starts the goal
@@ -186,8 +186,7 @@ first three, and a progress file with no tracking link:
   live view, when the repo has one (`view`), is updated with the progress
   file, then stamped with `progress.py <slug> view`.
 - An ask stated in chat goes into the master plan's Asks the same turn.
-- The owner's reader, the 30-minute watch, and what the owner is told (each
-  PR, "merged", an eta): [`owner-reader.md`](owner-reader.md), read before each dispatch.
+- The owner's reader, the 30-minute watch, and what the owner is told (blockers, decisions and rulings at once, digests for PRs, "merged", an eta): [`owner-reader.md`](owner-reader.md), read before each dispatch.
 - Main's tests are not changed to make a branch pass, unless that change is
   the ask, named in the master plan. A red on main (a test failing there, or a
   live fault such as security or data loss) is fixed first, as its own PR off
@@ -378,9 +377,7 @@ case tests, a number, a script), and put what the others share first. Steps
 and gates are the verification at each level; the plan branch, its PR and
 `goal.md` are the synthesis, each rerunning what is below it. The run
 dispatches a step once what it needs is merged, not in list order. A goal too
-big for one orchestrator's context gives a plan a lead, written in Models: it
-runs that plan's steps by the sequence and reports; the orchestrator still
-writes the progress file, asks the owner and reruns the lead's verification.
+big for one L3 is split into separate goals (at most three Claude layers, L1 to L3; no fourth-layer lead).
 
 **Sending work back.** The run is not only forward: verification sends a
 piece back to building, building sends a plan back to planning, planning sends

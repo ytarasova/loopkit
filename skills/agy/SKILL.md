@@ -1,11 +1,11 @@
 ---
 name: agy
-description: Use whenever a session is about to spawn a subagent (builder, reviewer, probe, diagnosis), or when the user says agy, Gemini or Antigravity.
+description: Use in a repo whose subagents setting is "agy" when spawning a worker (builder, non-R2 reviewer, probe), or when the user says agy, Gemini or Antigravity. Never for intake, goal drafting, design decisions or R2 review (those run on Claude Opus via the Agent tool).
 ---
 
 # agy subagents
 
-When a repo sets `"subagents": "agy"` in `.claude/loopkit.json` (`"claude"` is the default), workers (build, review, probe) run on `agy` through `/loopkit:agy` and `agy-run` (not the `Agent` tool; never fork to build), with a fallback to Claude Code Sonnet on 429; otherwise workers run as Claude Sonnet or Haiku subagents. Opus only for intake, goal drafting, design and R2 review (using the `Agent` tool). Orchestrators (L1, L2) and an L3 goal session's own thread stay Claude. Using `agy` needs no extra word from the owner; the hive rule's exceptions do not cover it.
+Workers (build, non-R2 review, probe) run on `agy` through `/loopkit:agy` and `agy-run` (not the `Agent` tool; never fork to build), with a fallback to Claude Code Sonnet on 429, in a repo whose `.claude/loopkit.json` `subagents` setting is `"agy"`; otherwise Claude Code Sonnet (the public default is `"claude"`; Haiku when mechanical). Intake, goal drafting, design decisions and R2 review never route to `agy`: they run on Claude Opus via the `Agent` tool. Orchestrators (L1, L2) and an L3 goal session's own thread stay Claude. Using `agy` needs no extra word from the owner; the hive rule's exceptions do not cover it.
 
 `agy-run`'s default models are `gemini-pro-orchestrator-neon` (`build`), `gemini-4-neon-xhigh` (`review`), and `gemini-4-hydrogen-low` (`probe`); a repo may override `build` (as one model id or per risk level `R0`/`R1`/`R2`) via `subagent_models.build` in `.claude/loopkit.json` (see Repo settings and `--risk` below). Every call passes `--model` explicitly; never use `agy`'s default model.
 
@@ -19,7 +19,7 @@ When a repo sets `"subagents": "agy"` in `.claude/loopkit.json` (`"claude"` is t
 | `review` | `gemini-4-neon-xhigh` | Every review but R2's, the UX review included |
 | `probe` | `gemini-4-hydrogen-low` | Read-only lookups and counts |
 
-`agy-run` defaults to `build` (`gemini-pro-orchestrator-neon`, or the repo's `subagent_models.build` entry when set and selected with `--risk R0|R1|R2`). Every review, security and the UX review included, runs on `review` (`gemini-4-neon-xhigh`); an R2 review runs on Opus. Read-only lookups and counts use `probe` (`gemini-4-hydrogen-low`).
+`agy-run` defaults to `build` (`gemini-pro-orchestrator-neon`, or the repo's `subagent_models.build` entry when set and selected with `--risk R0|R1|R2`). Every non-R2 review (security and the UX review included) runs on `review` (`gemini-4-neon-xhigh`); an R2 review runs on Claude Opus via the `Agent` tool, never `agy`. Read-only lookups and counts use `probe` (`gemini-4-hydrogen-low`).
 
 ## Running a subagent
 

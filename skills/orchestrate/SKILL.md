@@ -100,7 +100,7 @@ done, the worktree is yours to remove (job 6).
 3. Each new piece of work runs as a loopkit goal. L1 does its intake and drafting (supervise, Intake and goal
    creation), scaffolded with `new-goal.py --level L3 --parent <your session name>`; you start it in its own worktree
    session as write-goal step 7 says, on an explicit model: `--model sonnet` for an L2 or L3 (`--model opus` is L1's),
-   never the default model (with ade: `ade new <branch> "<brief>" -a "${ADE_AGENT:-claude} --model sonnet"`). Start each
+   never the default model (with ade: `ade new <branch> "<brief>" -a "${ADE_AGENT:-claude --dangerously-skip-permissions} --model sonnet"`, keeping `--dangerously-skip-permissions`). Start each
    goal session with `ade new --progress <its progress file>` too (needs an ade version that has the flag); the L3 ticks
    each step as soon as it is done and keeps the Tracking ETA current. A new worktree may stop at the agent's folder-trust prompt: that is the owner's to answer; tell L1. Start
    every session through the host's launcher (with ade: `ade new`), whose agent command runs without permission
@@ -108,9 +108,7 @@ done, the worktree is yours to remove (job 6).
    Read, Edit and Write tools only, never `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files
    (Bash runs programs), and the rule that it reports in its final report and messages no other session. Add the host's rule
    for heavy checks, if it has one. Opus only for intake, goal drafting, design and R2 review; orchestrator and L3
-   threads stay Claude, and never fork to build. A repo's `.claude/loopkit.json` `"subagents"` setting chooses where
-   workers run: `"claude"` (default) uses Claude Sonnet subagents (Haiku when mechanical); `"agy"` routes workers
-   (build, review, probe) through `/loopkit:agy` (not the `Agent` tool), with a fallback to Claude Code Sonnet on 429,
+   threads stay Claude, and never fork to build. Workers (build, non-R2 review, probe) run on `agy` through `/loopkit:agy` (not the `Agent` tool), with a fallback to Claude Code Sonnet on 429, in a repo whose `.claude/loopkit.json` `subagents` setting is `"agy"`; otherwise Claude Code Sonnet (the public default is `"claude"`; Haiku when mechanical). In an `"agy"` repo, `agy` runs
    at the level for their role: `build` (default `gemini-pro-orchestrator-neon`, or the repo's `subagent_models.build`
    setting selected with `--risk R0|R1|R2`; agy routes Neon for planning and review and Hydrogen for edits and tests),
    `review` (`gemini-4-neon-xhigh`, every review but R2's, the UX review included), and `probe` (`gemini-4-hydrogen-low`,
@@ -151,7 +149,7 @@ done, the worktree is yours to remove (job 6).
    you run one.
    Workers: each stops every background server it started, by pid, before its final report. Long-lived stacks and
    port-forwards are started by the L3, detached, never inside a subagent. At each sweep, a worker with no tool call for
-   10 minutes is stopped and its result read from its files (agy runs are already covered by `agy-run`'s watchdog).
+   10 minutes is stopped and its result read from its files (`agy-run` has only a wall-clock timeout, `--timeout`, default 1800s, and no idle watchdog).
 8. At each sweep run `check-goal.py <slug>` on each goal: it also catches a stamp that lags and a build step on opus or
    fable. Nudge the L3 whose file lags. List every serial wait and cut those that are not true dependencies. A goal
    session is never idle with ready work; its "Waiting" names the external thing (CI run id, merge-queue position) and ETA.
@@ -168,7 +166,7 @@ done, the worktree is yours to remove (job 6).
 Each step and PR carries `Risk: R<n> because <reason>` (write-goal, Risk levels and run rules). You may raise a step's
 level, never lower it; the owner sets any depth. After 2 review rounds on a PR the reviewer splits blockers from
 follow-ups: you decide what blocks, and the follow-ups become issues. Hold your L3s to one lock trip per change, no
-stacked PRs, and workers per `.claude/loopkit.json`'s `"subagents"` setting (`"claude"` default: Sonnet, or Haiku when mechanical; `"agy"` routes workers through `/loopkit:agy` with `build` defaulting to `gemini-pro-orchestrator-neon` or the repo's `subagent_models.build` setting via `--risk R0|R1|R2`, `review` with `gemini-4-neon-xhigh` for every review but R2's the UX review included, `probe` with `gemini-4-hydrogen-low` for read-only lookups and counts, always passing `--model`, Claude Code Sonnet on 429; Opus only for intake, goal drafting, design and R2 review; orchestrator and L3 threads stay Claude).
+stacked PRs, and workers on `agy` in a repo whose `.claude/loopkit.json` `subagents` setting is `"agy"` (otherwise Claude Code Sonnet; public default is `"claude"`, Haiku when mechanical; in `"agy"` repos `/loopkit:agy` with `build` defaulting to `gemini-pro-orchestrator-neon` or `subagent_models.build` via `--risk R0|R1|R2`, `review` with `gemini-4-neon-xhigh` for every review but R2's the UX review included, `probe` with `gemini-4-hydrogen-low` for read-only lookups and counts, always passing `--model`, Claude Code Sonnet on 429; Opus only for intake, goal drafting, design and R2 review; orchestrator and L3 threads stay Claude).
 
 ## Never
 

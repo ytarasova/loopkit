@@ -52,10 +52,7 @@ A session without the hive keeps ListAgents, SendMessage and the pane-id lookup 
 ## Models
 
 The levels write no code (plans, progress, evidence and pages excepted). Opus only for intake, goal drafting, design and R2
-review; orchestrator and L3 threads stay Claude, and never fork to build. A repo's `.claude/loopkit.json` `"subagents"`
-setting chooses where workers run: `"claude"` (default) uses Claude Sonnet subagents (Haiku when mechanical); `"agy"`
-routes workers (build, review, probe) through `/loopkit:agy` (not the `Agent` tool), with a fallback to Claude Code
-Sonnet on 429, at the level for their role: `build` (default `gemini-pro-orchestrator-neon`, or the repo's
+review; orchestrator and L3 threads stay Claude, and never fork to build. Workers (build, non-R2 review, probe) run on `agy` through `/loopkit:agy` (not the `Agent` tool), with a fallback to Claude Code Sonnet on 429, in a repo whose `.claude/loopkit.json` `subagents` setting is `"agy"`; otherwise Claude Code Sonnet (the public default is `"claude"`; Haiku when mechanical). In an `"agy"` repo, `agy` runs at the level for their role: `build` (default `gemini-pro-orchestrator-neon`, or the repo's
 `subagent_models.build` setting selected with `--risk R0|R1|R2`; agy routes Neon for planning and review and Hydrogen for
 edits and tests), `review` (`gemini-4-neon-xhigh`, every review but R2's, the UX review included), and `probe`
 (`gemini-4-hydrogen-low`, read-only lookups and counts). Every `agy` call passes `--model`, never `agy`'s default model.
@@ -73,7 +70,7 @@ start at once, on the project's L2, or from you where it has none.
    act in it. Do it at every start and after every compaction.
 2. The sweep, on your own schedule (a session cron, every 10 minutes is a good start; after a restart, check it still
    exists). List the sessions. For each L2, and each L3 whose parent is you, read its goal's progress file (Now, Waiting
-   on, In flight) and its `## Reports`, then its last screen. Each report is also sent to you with SendMessage. Nudge
+   on, In flight) and its `## Reports`, then its last screen. Blockers, decisions and rulings are also sent to you with SendMessage at once; the rest reach you in digests. Nudge
    a session that lags: the same screen as last time, or a progress file whose Now stamp is far behind its work. For
    finished work, have its L2 clean up; list any unclean or unpushed worktree an L2 sent up for the owner, never forced.
    Check that no L2 sits on a permission or folder-trust prompt, or reports one for its L3: that is the owner's to
@@ -87,14 +84,14 @@ start at once, on the project's L2, or from you where it has none.
    List every serial wait and cut those that are not true dependencies; a fallback with a deadline starts at once when
    the wait has no owner. A goal session is never idle with ready work: "Waiting" names the external thing (CI run id,
    merge-queue position) and its ETA.
-   Roll call: read each live session's model, the latest `"model"` in its transcript. A session other than L1 on Opus is
+   Roll call: read each live L2 and L3 session's model from the host's own record of that session (the latest `"model"` in its transcript, never a path a session reports). An L2 or L3 session (never L0 or L1) found on Opus is
    switched with `/model sonnet` when idle (into an empty input, Messaging); confirm the switch and report it.
    The first read of a host that has no level files or progress files yet is from the sessions' transcripts only (under
    Orca: `orca agent list`, then `orca agent read <id>`). State its limit in your report: no screen was read, so a
    session waiting on a permission prompt is not seen.
    Workers, yours and those below: each stops every background server it started, by pid, before its final report;
    long-lived stacks and port-forwards are started by the L3, detached, never inside a subagent. A worker with no tool
-   call for 10 minutes at a sweep is stopped and its result read from its files (`agy-run`'s watchdog covers agy runs).
+   call for 10 minutes at a sweep is stopped and its result read from its files (`agy-run` has only a wall-clock timeout, `--timeout`, default 1800s, and no idle watchdog).
 3. Check before you act on or report a session's claim: `gh pr view <n> --json headRefOid,mergeable,state`, its
    checks, and `git worktree list`. Say "ready for review" only when the pull request does not conflict and has no
    open finding at its head. A merge is done only with its `finish`, `live` and `signal` lines in the goal's `##
@@ -127,7 +124,7 @@ start at once, on the project's L2, or from you where it has none.
    calendar, and closing a merged item's tracker issue, go to the L0 too.
 8. Start every agent session through the host's launcher, whose agent command the owner sets to run without permission
    prompts, on an explicit model: `--model sonnet` for an L2 or L3, `--model opus` for an L1 restart, never the default
-   model (with ade: `ade new <branch> "<brief>" -a "${ADE_AGENT:-claude} --model sonnet"`). Never start one another way.
+   model (with ade: `ade new <branch> "<brief>" -a "${ADE_AGENT:-claude --dangerously-skip-permissions} --model sonnet"`, keeping `--dangerously-skip-permissions`). Never start one another way.
    A goal session you start (a repo with no L2) also gets `ade new --progress <its progress file>` (needs an ade version
    that has the flag); the L3 ticks each step as soon as it is done and keeps the Tracking ETA current.
 

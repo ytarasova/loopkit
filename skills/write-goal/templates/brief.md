@@ -24,16 +24,14 @@ it, then CONSTITUTION.md and CLAUDE.md.
   a use case's proof; `check-pr.py` refuses a use case proven only by test-runner output.
 - Granted, in the owner's words: {{FILL: each permission with its command, e.g. "merge each PR with `gh pr merge --squash --admin` once its pre-merge checks pass, RFCs included", or "none"}}.
 - Subagents: Opus only for intake, goal drafting, design and R2 review; your own thread stays Claude, and never fork to
-  build. Follow `.claude/loopkit.json`'s `"subagents"` setting: `"claude"` (default) uses Claude Sonnet subagents
-  (Haiku when mechanical); `"agy"` routes workers (build, review, probe) through `/loopkit:agy` (not the `Agent` tool),
-  with a fallback to Claude Code Sonnet on 429, at the level for their role: `build` (default
+  build. Workers (build, non-R2 review, probe) run on `agy` through `/loopkit:agy` (not the `Agent` tool), with a fallback to Claude Code Sonnet on 429, in a repo whose `.claude/loopkit.json` `subagents` setting is `"agy"`; otherwise Claude Code Sonnet (the public default is `"claude"`; Haiku when mechanical). In an `"agy"` repo, `agy` runs at the level for their role: `build` (default
   `gemini-pro-orchestrator-neon`, or the repo's `subagent_models.build` setting selected with `--risk R0|R1|R2`; `agy`
   routes Neon for planning and review and Hydrogen for edits and tests), `review` (`gemini-4-neon-xhigh`, every review
   but R2's, the UX review included), and `probe` (`gemini-4-hydrogen-low`, read-only lookups and counts). Every `agy`
   call passes `--model`, never `agy`'s default model.
 - Workers: each stops every background server it started, by pid, before its final report. You start long-lived stacks
   and port-forwards yourself, detached, never inside a subagent. At each sweep stop a worker with no tool call for 10
-  minutes and read its result from its files (`agy-run`'s watchdog already covers agy runs).
+  minutes and read its result from its files (`agy-run` has only a wall-clock timeout, `--timeout`, default 1800s, and no idle watchdog).
 - Files: you and every subagent you start change files only with the Read, Edit and Write tools; no `sed -i`, no python or node
   file writes, no heredocs, `>` or `>>` or `tee` into files. Bash runs programs only; a program's own output file (a test
   report, a build artifact) is fine. Put this rule in every subagent prompt.
@@ -44,8 +42,7 @@ it, then CONSTITUTION.md and CLAUDE.md.
   one job, under the repo's heavy-check lock if it has one; the pressure comes from shrinking the budget inside the test.
 - A step you refuse or cannot take goes to the owner under Waiting on as a command they can run; never to another
   session.
-- Merging: you merge your own PRs. In a repo with no L2 you also run the release script, if it has one, after the merge,
-  and report to L1 in digests.
+- Merging: merge your own PRs, and in a repo with no L2 run the repo's release script after the merge, only when the Granted line above allows it and the gates pass; report to L1 in digests.
 - Before a PR is marked ready or put to review: `check-pr.py <PR> --ready` ok (no conflict, no open change request).
 - No serial waits: independent items run at once, each on its own worker up to `max_parallel`; a PR never waits behind
   an unrelated one; when only part of a change is blocked, split it and ship the rest now.
