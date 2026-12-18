@@ -2791,6 +2791,22 @@ def subagents_setting_test() -> None:
              {"subagents": "agy", "subagent_command": "agy --mode auto",
               "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-xhigh"},
               "subagent_models_allowed": ["^claude-", "neon-(high|xhigh)$"], "review_model_differs": True}),
+            ({"subagents": "agy",
+              "subagent_models": {"build": {"R0": "gemini-4-hydrogen-high", "R1": "gemini-4-hydrogen-high", "R2": "gemini-4-neon-high"},
+                                  "review": {"R0": "gemini-4-neon-high", "R1": "gemini-4-neon-high", "R2": "gemini-4-neon-xhigh"}},
+              "subagent_models_allowed": ["^gemini-4-(hydrogen|neon)-"], "review_model_differs": True},
+             {"subagents": "agy", "subagent_command": "agy --dangerously-skip-permissions",
+              "subagent_models": {"build": {"R0": "gemini-4-hydrogen-high", "R1": "gemini-4-hydrogen-high", "R2": "gemini-4-neon-high"},
+                                  "review": {"R0": "gemini-4-neon-high", "R1": "gemini-4-neon-high", "R2": "gemini-4-neon-xhigh"}},
+              "subagent_models_allowed": ["^gemini-4-(hydrogen|neon)-"], "review_model_differs": True}),
+            ({"subagents": "agy",
+              "subagent_models": {"build": {"R0": "gemini-4-hydrogen-high", "R1": "gemini-4-hydrogen-high", "R2": "gemini-4-neon-high"},
+                                  "review": "gemini-4-neon-xhigh"},
+              "subagent_models_allowed": ["^gemini-4-(hydrogen|neon)-"], "review_model_differs": True},
+             {"subagents": "agy", "subagent_command": "agy --dangerously-skip-permissions",
+              "subagent_models": {"build": {"R0": "gemini-4-hydrogen-high", "R1": "gemini-4-hydrogen-high", "R2": "gemini-4-neon-high"},
+                                  "review": "gemini-4-neon-xhigh"},
+              "subagent_models_allowed": ["^gemini-4-(hydrogen|neon)-"], "review_model_differs": True}),
         )
         for setting, want in valid_cases:
             r = load(setting)
@@ -2839,6 +2855,25 @@ def subagents_setting_test() -> None:
             ({"subagents": "agy", "subagent_models": {"build": "   ", "review": "gemini-4-neon-xhigh"}}, ("subagent_models", "build")),
             ({"subagents": "agy", "subagent_models": {"build": "gemini-4-neon-high", "review": ""}}, ("subagent_models", "review")),
             ({"subagents": "agy", "subagent_models": {"build": "gemini-4-neon-high"}}, ("subagent_models", "review")),
+            # subagent_models risk tables: missing, extra, empty, and wrong-type levels.
+            ({"subagents": "agy", "subagent_models": {"build": {"R0": "m0", "R1": "m1"}, "review": "m2"}},
+             ("subagent_models", "build", "R2")),
+            ({"subagents": "agy", "subagent_models": {"build": "m0", "review": {"R1": "m1", "R2": "m2"}}},
+             ("subagent_models", "review", "R0")),
+            ({"subagents": "agy", "subagent_models": {"build": {}, "review": "m2"}},
+             ("subagent_models", "build", "R0", "R1", "R2")),
+            ({"subagents": "agy", "subagent_models": {"build": {"R0": "m0", "R1": "m1", "R2": "m2", "R3": "m3"}, "review": "m4"}},
+             ("subagent_models", "build", "R3")),
+            ({"subagents": "agy", "subagent_models": {"build": "m0", "review": {"R0": "m0", "R1": "m1", "R2": "m2", "R9": "m9"}}},
+             ("subagent_models", "review", "R9")),
+            ({"subagents": "agy", "subagent_models": {"build": {"R0": "m0", "R1": "", "R2": "m2"}, "review": "m3"}},
+             ("subagent_models", "build", "R1")),
+            ({"subagents": "agy", "subagent_models": {"build": "m0", "review": {"R0": "   ", "R1": "m1", "R2": "m2"}}},
+             ("subagent_models", "review", "R0")),
+            ({"subagents": "agy", "subagent_models": {"build": {"R0": "m0", "R1": "m1", "R2": 123}, "review": "m3"}},
+             ("subagent_models", "build", "R2")),
+            ({"subagents": "agy", "subagent_models": {"build": "m0", "review": {"R0": "m0", "R1": None, "R2": "m2"}}},
+             ("subagent_models", "review", "R1")),
             # subagent_models_allowed type, regex validity, and model matching.
             ({"subagent_models_allowed": "neon"}, ("subagent_models_allowed",)),
             ({"subagent_models_allowed": [123]}, ("subagent_models_allowed",)),
@@ -2849,6 +2884,16 @@ def subagents_setting_test() -> None:
               "subagent_models_allowed": ["neon"]}, ("subagent_models.review", "gemini-4-hydrogen-xhigh", "subagent_models_allowed")),
             ({"subagents": "claude", "subagent_models": {"build": "gemini-4-hydrogen-high", "review": ""},
               "subagent_models_allowed": ["neon"]}, ("subagent_models.build", "subagent_models_allowed")),
+            ({"subagents": "agy",
+              "subagent_models": {"build": {"R0": "gemini-4-hydrogen-high", "R1": "gemini-4-neon-high", "R2": "gemini-4-neon-high"},
+                                  "review": "gemini-4-neon-xhigh"},
+              "subagent_models_allowed": ["neon"]},
+             ("subagent_models.build", "R0", "gemini-4-hydrogen-high", "subagent_models_allowed")),
+            ({"subagents": "agy",
+              "subagent_models": {"build": "gemini-4-neon-high",
+                                  "review": {"R0": "gemini-4-neon-high", "R1": "gemini-4-neon-high", "R2": "gemini-4-hydrogen-xhigh"}},
+              "subagent_models_allowed": ["neon"]},
+             ("subagent_models.review", "R2", "gemini-4-hydrogen-xhigh", "subagent_models_allowed")),
             # review_model_differs type and equal build/review refusal.
             ({"review_model_differs": "true"}, ("review_model_differs",)),
             ({"review_model_differs": 1}, ("review_model_differs",)),
@@ -2856,6 +2901,15 @@ def subagents_setting_test() -> None:
               "review_model_differs": True}, ("review_model_differs", "gemini-4-neon-high")),
             ({"subagents": "claude", "subagent_models": {"build": "m1", "review": "m1"},
               "review_model_differs": True}, ("review_model_differs", "m1")),
+            ({"subagents": "agy",
+              "subagent_models": {"build": {"R0": "h", "R1": "h", "R2": "n"}, "review": {"R0": "n", "R1": "n", "R2": "n"}},
+              "review_model_differs": True}, ("review_model_differs", "n", "R2")),
+            ({"subagents": "agy",
+              "subagent_models": {"build": "n", "review": {"R0": "nx", "R1": "n", "R2": "nx"}},
+              "review_model_differs": True}, ("review_model_differs", "n", "R1")),
+            ({"subagents": "agy",
+              "subagent_models": {"build": {"R0": "m0", "R1": "m1", "R2": "m2"}, "review": "m0"},
+              "review_model_differs": True}, ("review_model_differs", "m0", "R0")),
         )
         for bad, needles in refusal_cases:
             r = load(bad)
@@ -2877,6 +2931,22 @@ def subagent_start_test() -> None:
         "subagent_command": "agy --mode auto",
         "subagent_models": {"build": "gemini-4-hydrogen-high", "review": "gemini-4-neon-xhigh"},
     }
+    table = {
+        "subagents": "agy",
+        "subagent_command": "agy --dangerously-skip-permissions",
+        "subagent_models": {
+            "build": {"R0": "gemini-4-hydrogen-high", "R1": "gemini-4-hydrogen-high", "R2": "gemini-4-neon-high"},
+            "review": {"R0": "gemini-4-neon-high", "R1": "gemini-4-neon-high", "R2": "gemini-4-neon-xhigh"},
+        },
+    }
+    mixed = {
+        "subagents": "agy",
+        "subagent_command": "agy --mode auto",
+        "subagent_models": {
+            "build": {"R0": "m-r0", "R1": "m-r1", "R2": "m-r2"},
+            "review": "m-rev",
+        },
+    }
     start_cases = (
         (plain, "build", "R0", "agy --dangerously-skip-permissions --model gemini-4-neon-high -p"),
         (plain, "build", "R1", "agy --dangerously-skip-permissions --model gemini-4-neon-high -p"),
@@ -2886,6 +2956,18 @@ def subagent_start_test() -> None:
         (plain, "review", "R2", "agy --dangerously-skip-permissions --model gemini-4-neon-xhigh -p"),
         (custom, "build", "R1", "agy --mode auto --model gemini-4-hydrogen-high -p"),
         (custom, "review", "R2", "agy --mode auto --model gemini-4-neon-xhigh -p"),
+        (table, "build", "R0", "agy --dangerously-skip-permissions --model gemini-4-hydrogen-high -p"),
+        (table, "build", "R1", "agy --dangerously-skip-permissions --model gemini-4-hydrogen-high -p"),
+        (table, "build", "R2", "agy --dangerously-skip-permissions --model gemini-4-neon-high -p"),
+        (table, "review", "R0", "agy --dangerously-skip-permissions --model gemini-4-neon-high -p"),
+        (table, "review", "R1", "agy --dangerously-skip-permissions --model gemini-4-neon-high -p"),
+        (table, "review", "R2", "agy --dangerously-skip-permissions --model gemini-4-neon-xhigh -p"),
+        (mixed, "build", "R0", "agy --mode auto --model m-r0 -p"),
+        (mixed, "build", "R1", "agy --mode auto --model m-r1 -p"),
+        (mixed, "build", "R2", "agy --mode auto --model m-r2 -p"),
+        (mixed, "review", "R0", "agy --mode auto --model m-rev -p"),
+        (mixed, "review", "R1", "agy --mode auto --model m-rev -p"),
+        (mixed, "review", "R2", "agy --mode auto --model m-rev -p"),
     )
     for conf, kind, risk, want in start_cases:
         assert cfg.subagent_start(conf, kind, risk) == want, (conf, kind, risk)
