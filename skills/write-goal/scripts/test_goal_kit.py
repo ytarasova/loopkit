@@ -1177,7 +1177,7 @@ def step_model_1a_test() -> None:
         repo, texts, check, tick = goal_fixture(tmp)
         m = texts["master"]
         kit = lambda v: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", m.replace(" Lands: main.", " Lands: main.\n1a. split Estimate: 1h. Lands: main.", 1), count=1)
-        assert 'names no model ("Model: haiku, sonnet or opus"): 1a. split' in check(master=kit(gated)), check(master=kit(gated))
+        assert 'names no model ("Model: haiku, sonnet, opus or one of the five gemini names in models.md"): 1a. split' in check(master=kit(gated)), check(master=kit(gated))
         assert "1a. split" not in check(master=kit("0.14.22")), "an older kit's output is unchanged"
 
 
