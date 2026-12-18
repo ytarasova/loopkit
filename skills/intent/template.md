@@ -59,7 +59,7 @@ with the riskiest assumption and what would show it false.
 
 ## How it should run
 
-Best handled by: Opus 5.5 or Fable 5.2 as the orchestrator, and why, from write-goal's `models.md`. Name the steps that need
+Best handled by: Opus 5.5 or Fable 5.2 as the project lead model, and why, from write-goal's `models.md`. Name the steps that need
 opus, and the mechanical ones haiku can do.
 
 ## Open questions

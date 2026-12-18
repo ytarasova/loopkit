@@ -21,8 +21,9 @@ it is ported into that copy. Run these steps in order. A step starts only when t
    - the size limits, such as the goal under 4,000 characters, with counts before and after;
    - the rules below;
    - the report to send back.
-4. **Port to each adopter in turn** (no subagents: an epic or lead handles it in its own worktree):
+4. **Port to each adopter in turn** (no subagents: a product engineer or project lead handles it in its own worktree):
    - in a worktree on a new branch, cut from `origin/main`, or from local `main` for a repo whose changes stay local;
+   - never copy loopkit tests (`test_goal_kit.py`, any `test_*` under `skills/*/scripts`, or loopkit's `tests/`) into an adopting repo (copy via `scripts/copy_kit.py` or exclude them);
    - by the write-goal sequence: tests, simplify, lead review, with its PR body (or body file) passing that repo's `check-pr.py`;
    - without merging. A local-only repo is never pushed, and `gh` is never run against it.
 5. **Forward loopkit fixes that land while the ports run.** Send each running port the new commit range and a one-line reason.
@@ -39,7 +40,7 @@ it is ported into that copy. Run these steps in order. A step starts only when t
    scripts) by loopkit's defaults.
 8. **Leave live runs on their kit.** A goal already running finishes on the kit it started with: its goal text,
    its copy of the skill and its evidence rules do not change under it. Migrating a run mid-flight makes it redo
-   finished work. Tell its orchestrator only the new commit range and one line on what changed, for its next goal.
+   finished work. Tell its project lead only the new commit range and one line on what changed, for its next goal.
    The checkers hold a goal to the `Kit:` line its master plan was written with, so a run that meets a newer checker
    (merging main into a plan branch) is still judged by its own kit's rules.
    A fix the run itself needs (a checker bug that blocks it) is the exception: send that fix alone, and say why.

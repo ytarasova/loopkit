@@ -248,7 +248,7 @@ them.
 Given an intake file (`/optimize <file>`), start at Discover and go on
 without asking again. The prompt names the run and nothing else: the grants,
 caps and solver are in the file, the exact commands in `contract.md`, and the
-repo's own limits (max epics, what must not be touched) in its
+repo's own limits (max product engineers, what must not be touched) in its
 constitution and `.claude/loopkit.json`. Steps 3 to 6 run as one goal
 (`write-goal`, ending at the run's PR): plan 1 the suite, plan 2 the
 baseline and the run. A grant the file lacks goes under "Waiting on".

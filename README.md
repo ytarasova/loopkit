@@ -11,14 +11,11 @@ skills are generic; `adopt` fits them to each repo.
 | `loopkit:write-goal` | Turns an intent or spec into three files (goal, master plan, progress) and checks them before you run `/goal`. |
 | `loopkit:analysis-synthesis` | Takes any big piece of work apart into pieces that each verify alone, and puts it back together verifying every join, with a lead per subtree when one context is not enough. |
 | `loopkit:optimize` | Sets up a score over many of a system's users' tasks and the loop that raises it, with evo doing the search: cases, a scorer, gates against a false gain, and one PR per run. |
-| `loopkit:orchestrate` | The project orchestrator (L2) for one repo: dispatches goals, reads their progress files and reports, cleans up after each merge. |
-| `loopkit:supervise` | The chief of agents (L1): reads each L2's and L3's progress file and reports, routes the owner's rulings, reports to the owner, copying L0 on landings. |
-| `loopkit:agy` | Dispatches subagent work to the `agy` CLI via `skills/agy/scripts/agy-run` (always passing `--model`: `build` uses `gemini-pro-orchestrator-neon`, `review` uses `gemini-4-neon-xhigh` for every review including the UX review, `probe` uses `gemini-4-hydrogen-low` for read-only lookups and counts; no other models allowed), keeping orchestrators in Claude. |
+| `loopkit:lead` | The project lead (`lead` / `L2`) for one repo group: dispatches goals to product engineers via `ade goal <goal.txt>`, reads their progress files and reports, reviews PRs in its own thread, cleans up after each merge (aliased from `loopkit:orchestrate` for one release). |
+| `loopkit:supervise` | The chief (`L0`): owner's single interface; handles intake and goal scaffolding directly, reads each project lead's hourly report and progress file, routes the owner's rulings, reports to the owner. |
+| `loopkit:agy` | Runs interactive Neon (`agy`) product engineer sessions via `ade goal <goal.txt>` (sets `/goal` by tmux, no `agy -p`, no one-shot `agy-run`, no subagents); project leads review PRs in their own thread. |
 
-Agents run in four levels. L0 (chief of staff) reports to the owner; L1 (chief of agents) to the owner, its parent field L0; L2 (project
-orchestrator, one per repo) to L1; L3 (a goal session) to its L2, or to the L1 in a repo with no L2. L0 and L1 report to
-the owner; L2 and L3 report up their chain, never to the owner directly, except a decision only she can take, which goes up
-through their parent. A goal names its level and parent in its master plan, and records each report as a line under `## Reports` in its progress file. L2 and L3 write no code themselves: subagents build.
+Agents run in three active roles: `chief` (`L0`, reports to the owner), `project lead` (`lead` / `L2`, per repo group, reports to `chief`), and `product engineer` (`product-engineer` / `L3`, one per goal set with `/goal` via `ade goal <goal.txt>`, builds everything itself in its own worktree and reports to its project lead). Numeric tokens (`L0`..`L3`) keep working until live sessions move. A goal names its level and parent in its master plan, and records each report as a line under `## Reports` in its progress file. No subagents are dispatched anywhere; the project lead reviews in its own thread.
 ## Install
 
 Needs the `superpowers` plugin (`subagent-driven-development`, `writing-plans`)
@@ -40,11 +37,7 @@ and Python 3.10 or newer (macOS's own `/usr/bin/python3` is 3.9 and fails). Repo
 3. A spec or plan, when the design is open.
 4. `/loopkit:write-goal`: baselines measured, master plan and progress file
    written, `check-goal.py` prints `ok`.
-5. `/goal <contents of the goal file>`. The run orchestrates on
-   `orchestrator`, fans out up to `max_parallel` `implementer` subagents in
-   their own worktrees, has each change reviewed by a `reviewer` subagent that
-   did not write it, ships each plan as a PR stacked on the plan it needs,
-   sends work back to the level that caused a failure,
+5. `ade goal <goal.txt>` (sets `/goal` by tmux, not `ade new` plus a typed brief). The product engineer builds everything itself on `orchestrator` / the assigned model in its own worktree (no subagents), with project lead review in its own thread for R2 and shared/gate R1 changes, ships each plan as a PR stacked on the plan it needs, sends work back to the level that caused a failure,
    records each dispatch before it starts, and writes every state change to the progress file, so it can
    resume after compaction or a restart. It publishes a tracking page (a claude-artifacts page, private
    to you) at its first push, linked at the top of the progress file, and republishes it at every push:
@@ -81,7 +74,7 @@ Each run ends as one PR with its evidence, or with a report that nothing valid w
 
 Rolling a loopkit change out to repos that adopted it: `skills/adopt/rollout.md`.
 
-Models: the intent says which orchestrator the work needs ("This is best
+Models: the intent says which project lead model the work needs ("This is best
 handled by Fable 5.2, because ..." or Opus 5.5), and the master plan names a
 model per step (haiku, sonnet or opus, or one of five gemini names), from `write-goal/models.md`.
 
