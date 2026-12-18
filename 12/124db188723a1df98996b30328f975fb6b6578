@@ -1,0 +1,30 @@
+README.md
+  h_49e32adfdccd7c 426,561
+changelog.d/agy-risk.md
+  h_49e32adfdccd7c 1-7
+hooks/code_edit_guard.py
+  h_49e32adfdccd7c 28-29,31-32,40-41,44-52,54,58-59,70,74,76-77,79-80,94-98
+skills/agy/SKILL.md
+  h_49e32adfdccd7c 34,40-45
+skills/agy/scripts/agy-run
+  h_49e32adfdccd7c 25-26,57,74-79,191-224,229,371-375,377
+skills/write-goal/scripts/config.py
+  h_49e32adfdccd7c 19-20,50-51,72-76,78-79,81-82,85-89,161-169,172
+skills/write-goal/scripts/test_goal_kit.py
+  h_49e32adfdccd7c 2844-2925,2928
+tests/test_agy_run.py
+  h_49e32adfdccd7c 442-540
+tests/test_code_edit_guard.py
+  h_49e32adfdccd7c 38-43,213-261
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "12124db188723a1df98996b30328f975fb6b6578",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
