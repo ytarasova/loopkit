@@ -19,6 +19,7 @@ import signal
 import socket
 import stat
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -1393,6 +1394,91 @@ class PeerClientTests(unittest.TestCase):
                 mod._peer_call(Path(self.home), {"action": "list"})
         self.assertIn("not ours", str(cm.exception))
         self.assertEqual(self.requests, [])
+
+    def test_socket_mode_700_and_sticky_refused(self) -> None:
+        self._serve({"ok": True, "sessions": []}, mode=0o700)
+        self._refused(self._run("sessions"))
+        try:
+            os.chmod(self.sock_path, 0o1600)
+        except OSError:
+            self.skipTest("sticky bit on a socket is not allowed here")
+        self._refused(self._run("sessions"))
+
+    def test_sticky_home_refused(self) -> None:
+        self._serve({"ok": True, "sessions": []})
+        os.chmod(self.home, 0o1700)
+        self._refused(self._run("sessions"))
+
+    def test_cwd_restored_after_success_and_connect_failure(self) -> None:
+        mod = _load_a2a_module()
+        before = os.getcwd()
+        self._serve({"ok": True, "sessions": []})
+        mod._peer_call(Path(self.home), {"action": "list"})
+        self.assertEqual(os.getcwd(), before)
+        self.srv.close()  # type: ignore[union-attr]  # file stays, nobody listens: ECONNREFUSED
+        with self.assertRaises(mod.ClientError):
+            mod._peer_call(Path(self.home), {"action": "list"})
+        self.assertEqual(os.getcwd(), before)
+
+    def test_connection_refused_is_one_line(self) -> None:
+        self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.srv.bind(self.sock_path)  # bound, never listening
+        os.chmod(self.sock_path, 0o600)
+        res = self._run("sessions")
+        self.assertEqual((res.returncode, len(res.stderr.strip().splitlines())), (1, 1), res.stderr)
+        self.assertRegex(res.stderr.strip(), r"^error: peer socket error: .*refused")
+
+    def test_non_utf8_reply_refused(self) -> None:
+        self._serve(b"\xff\xfe\n")
+        res = self._run("sessions")
+        self.assertEqual((res.returncode, res.stderr.strip()), (1, "error: peer reply is not valid JSON"))
+
+    def test_peer_uid_per_platform(self) -> None:
+        mod = _load_a2a_module()
+
+        def sock_returning(raw: bytes) -> Any:
+            return mock.Mock(getsockopt=mock.Mock(return_value=raw))
+
+        def xucred(version: int, uid: int, size: int = 76) -> bytes:
+            return (struct.pack("=II", version, uid) + b"\0" * size)[:size]
+
+        with mock.patch.object(mod.sys, "platform", "darwin"):
+            self.assertEqual(mod._peer_uid(sock_returning(xucred(0, 501))), 501)
+            for bad in (xucred(0, 501, 12), xucred(1, 501), xucred(0, 501, 80)):
+                with self.assertRaises(mod.ClientError):
+                    mod._peer_uid(sock_returning(bad))
+            with self.assertRaises(mod.ClientError):
+                mod._peer_uid(mock.Mock(getsockopt=mock.Mock(side_effect=OSError("x"))))
+        with mock.patch.object(mod.sys, "platform", "linux"), mock.patch.object(mod.socket, "SO_PEERCRED", 17, create=True):
+            self.assertEqual(mod._peer_uid(sock_returning(struct.pack("=iII", 99, 2**31 + 5, 7))), 2**31 + 5)
+        for other in ("openbsd7", "freebsd14", "win32"):
+            with mock.patch.object(mod.sys, "platform", other):
+                with self.assertRaises(mod.ClientError) as cm:
+                    mod._peer_uid(sock_returning(b"\0" * 12))
+                self.assertIn("unsupported platform", str(cm.exception))
+
+    def test_text_digest_caps_a_growing_file(self) -> None:
+        mod = _load_a2a_module()
+        path, _ = self._text(b"a" * ((1 << 20) + 10))
+        real = os.fstat(os.open(path, os.O_RDONLY))
+        fake = mock.Mock(st_mode=real.st_mode, st_size=5)  # a file that grew after the size check
+        with mock.patch.object(mod.os, "fstat", return_value=fake):
+            with self.assertRaises(mod.ClientError) as cm:
+                mod._text_digest(argparse.Namespace(sha256=None, text_file=path))
+        self.assertIn("exceeds", str(cm.exception))
+
+    def test_verify_sender_name_must_match_daemon_rule(self) -> None:
+        good = {"name": "boss", "level": "L1", "parent": None, "pid": 77, "pane_id": None}
+        self._serve({})
+        for name in ("a\nb", "\n", "\x00", "a\x00", "\u202e", "x\u202ey", "   ", "", ".", "..", "\x1b[31m", "x" * 65, "é"):
+            for mark in ("above", "not_above"):
+                with self.subTest(name=name, mark=mark):
+                    self.reply = json.dumps({"ok": True, "mark": mark, "sender": dict(good, name=name)}).encode() + b"\n"
+                    res = self._run("verify", "--sha256", "0" * 64, "--sender-pid", "77")
+                    self.assertEqual((res.returncode, res.stdout.strip()), (4, "mark unknown"), res.stderr)
+        self.reply = json.dumps({"ok": True, "mark": "above", "sender": dict(good, name="a b.c_d-e'f" + "x" * 53)}).encode() + b"\n"
+        res = self._run("verify", "--sha256", "0" * 64, "--sender-pid", "77")
+        self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_nul_in_paths_is_a_one_line_error(self) -> None:
         mod = _load_a2a_module()

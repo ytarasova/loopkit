@@ -811,9 +811,14 @@ def _peer_uid(sock: socket.socket) -> int:
     try:
         if sys.platform == "darwin":
             raw = sock.getsockopt(0, 1, 76)  # SOL_LOCAL, LOCAL_PEERCRED, sizeof(struct xucred)
-            return int(struct.unpack_from("=II", raw)[1])  # cr_version, cr_uid
-        raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
-        return int(struct.unpack("3i", raw)[1])  # pid, uid, gid
+            ver, uid = struct.unpack_from("=II", raw)  # cr_version, cr_uid
+            if len(raw) != 76 or ver != 0:
+                raise ClientError("unexpected peer credential layout")
+            return int(uid)
+        if sys.platform.startswith("linux"):
+            raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("=iII"))
+            return int(struct.unpack("=iII", raw)[1])  # pid, uid, gid
+        raise ClientError(f"unsupported platform: {sys.platform}")
     except (OSError, AttributeError, struct.error) as exc:
         raise ClientError("cannot read the peer socket's credentials") from exc
 
@@ -858,8 +863,8 @@ def _peer_raw(home: Path, request: dict[str, Any]) -> Any:
             if stat.S_IMODE(st.st_mode) != 0o600:
                 raise ClientError("peer socket is not mode 0600 (owner only)")
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-                sock.settimeout(remaining())
                 with _CHDIR_LOCK:  # connect to the bare name inside the pinned dir: no path swap, no length limit
+                    sock.settimeout(remaining())
                     old_cwd = os.open(".", os.O_RDONLY | os.O_DIRECTORY)
                     try:
                         os.fchdir(dir_fd)
@@ -984,7 +989,9 @@ def _sender_ok(sender: Any, pid: int) -> bool:
     name, level, spid = sender.get("name"), sender.get("level"), sender.get("pid")
     return (
         isinstance(name, str)
-        and name != ""
+        and re.fullmatch(r"[A-Za-z0-9 '._-]{1,64}", name) is not None  # the daemon's SESSION_NAME_RE
+        and name.strip() != ""
+        and name not in (".", "..")
         and isinstance(level, str)
         and re.fullmatch(r"L[0-3]", level) is not None
         and type(spid) is int
