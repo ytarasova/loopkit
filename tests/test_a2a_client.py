@@ -1415,9 +1415,16 @@ class PeerClientTests(unittest.TestCase):
         self._serve({"ok": True, "sessions": []})
         mod._peer_call(Path(self.home), {"action": "list"})
         self.assertEqual(os.getcwd(), before)
-        self.srv.close()  # type: ignore[union-attr]  # file stays, nobody listens: ECONNREFUSED
-        with self.assertRaises(mod.ClientError):
-            mod._peer_call(Path(self.home), {"action": "list"})
+        # fresh home with a socket bound but never listening (no serve thread, so no
+        # blocked accept() keeping a listener alive on Linux): ECONNREFUSED
+        dead_home = self._mkdtemp()
+        os.chmod(dead_home, 0o700)
+        dead = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(dead.close)
+        dead.bind(os.path.join(dead_home, "peer.sock"))
+        os.chmod(os.path.join(dead_home, "peer.sock"), 0o600)
+        with self.assertRaisesRegex(mod.ClientError, "refused"):
+            mod._peer_call(Path(dead_home), {"action": "list"})
         self.assertEqual(os.getcwd(), before)
 
     def test_connection_refused_is_one_line(self) -> None:
