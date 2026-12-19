@@ -2,6 +2,14 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.123
+
+§V.6 says why tests are few (owner, 2026-12-18: "I only care about most important things to be tested! tests are insurance/tax we pay every day!").
+
+| Change | Where |
+| --- | --- |
+| §V.6 opens with: tests are insurance paid for on every run, so only the most important behavior earns one | `skills/adopt/CONSTITUTION.md` |
+
 ## 0.14.122
 
 The constitution names who may push to main directly (owner, 2026-12-18: "direct pushes are only for chief of agents with my permission!", after engineers' direct pushes cancelled main's publishing runs in ark).
